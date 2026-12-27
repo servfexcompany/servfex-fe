@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ServiceCard, SubPackageSheet, TopBar, useAddHandler } from '../components/ui.jsx'
 import { api } from '../lib/api.js'
-import { parseService } from '../lib/catalog.js'
+import { detailHero, parseService } from '../lib/catalog.js'
 import { money, withLoc } from '../lib/format.js'
 import { useApp } from '../state/AppProvider.jsx'
 
@@ -164,12 +164,22 @@ export function CategoryScreen() {
   )
 }
 
+function packageIdFromQuery(packages, wanted) {
+  if (!wanted) return packages?.[0]?.id || ''
+  const top = (packages || []).find((item) => item.id === wanted)
+  if (top) return top.id
+  const parent = (packages || []).find((item) => (item.subPackages || []).some((sub) => sub.id === wanted))
+  return parent?.id || packages?.[0]?.id || ''
+}
+
 export function ServiceScreen() {
   const { id } = useParams()
+  const [params] = useSearchParams()
+  const wantedPkg = params.get('pkg') || ''
   const app = useApp()
   const nav = useNavigate()
   const [svc, setSvc] = useState(() => app.services.find((s) => s.id === id) || null)
-  const [pkgId, setPkgId] = useState('')
+  const [pkgId, setPkgId] = useState(wantedPkg)
   const add = useAddHandler()
   const [picker, setPicker] = useState(null)
 
@@ -179,13 +189,15 @@ export function ServiceScreen() {
       parsed.availableAtHub = res.data?.availableAtHub !== false
       parsed.availabilityMessage = res.data?.availabilityMessage
       setSvc(parsed)
-      setPkgId(parsed.packages?.[0]?.id || '')
+      setPkgId(packageIdFromQuery(parsed.packages, wantedPkg))
     }).catch(() => {})
-  }, [id, app.location])
+  }, [id, app.location, wantedPkg])
 
-  const pkg = svc?.packages?.find((p) => p.id === pkgId) || svc?.packages?.[0]
+  const pkg = svc?.packages?.find((p) => p.id === pkgId)
+    || svc?.packages?.find((p) => (p.subPackages || []).some((sub) => sub.id === pkgId))
+    || svc?.packages?.[0]
   if (!svc) return <div className="phone empty">Loading…</div>
-  const hero = pkg?.bannerImages?.[0] || svc.imageUrl
+  const hero = detailHero(pkg, svc)
 
   return (
     <div className="phone">
@@ -211,6 +223,7 @@ export function ServiceScreen() {
             ))}
           </>
         ) : null}
+        {pkg?.offersBanner ? <img className="offers-banner" src={pkg.offersBanner} alt="" /> : null}
         {pkg?.highlights?.length ? <Section title={pkg.highlightsTitle} items={pkg.highlights} /> : null}
         {pkg?.processSteps?.length ? (
           <div style={{ marginTop: 16 }}>
@@ -218,7 +231,11 @@ export function ServiceScreen() {
             {pkg.processSteps.map((step) => (
               <div key={step.stepNumber} className="why-row">
                 <div className="why-ico" style={{ background: '#0a0a0a', color: '#fff' }}>{step.stepNumber}</div>
-                <div><strong>{step.title}</strong><div className="muted">{step.description}</div></div>
+                <div style={{ flex: 1 }}>
+                  <strong>{step.title}</strong>
+                  <div className="muted">{step.description}</div>
+                  {step.imageUrl ? <img className="step-img" src={step.imageUrl} alt="" /> : null}
+                </div>
               </div>
             ))}
           </div>

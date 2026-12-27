@@ -70,6 +70,7 @@ export function parseService(obj) {
     asList(obj?.bannerImages)[0],
     obj?.iconUrl,
     obj?.imageUrl,
+    firstPackageImage(packages),
   )
   const service = {
     id,
@@ -95,9 +96,33 @@ export function listingTitle(service) {
   return service?.packages?.[0]?.title || service?.name || 'Service'
 }
 
+function firstPackageImage(packages) {
+  for (const pkg of asList(packages)) {
+    const hit = httpUrl(pkg?.cardImage, pkg?.bannerImages?.[0], pkg?.offersBanner)
+    if (hit) return hit
+    for (const sub of asList(pkg?.subPackages)) {
+      const subHit = httpUrl(sub?.cardImage, sub?.bannerImages?.[0], sub?.offersBanner)
+      if (subHit) return subHit
+    }
+  }
+  return ''
+}
+
 export function listingImage(service) {
   const fromPkg = service?.packages?.[0]?.cardImage
-  return httpUrl(fromPkg, service?.imageUrl)
+  return httpUrl(fromPkg, service?.imageUrl, firstPackageImage(service?.packages))
+}
+
+export function detailHero(pkg, service) {
+  const sub = pkg?.subPackages?.[0]
+  return httpUrl(
+    pkg?.bannerImages?.[0],
+    pkg?.cardImage,
+    sub?.bannerImages?.[0],
+    sub?.cardImage,
+    service?.imageUrl,
+    firstPackageImage(service?.packages),
+  )
 }
 
 export function listingPrice(service) {
