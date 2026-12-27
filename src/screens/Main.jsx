@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Bell, CheckCircle, ChevronDown, Headset, Headphones, MapPin, Search, Shield, Truck, Wallet } from 'lucide-react'
 import { BottomNav, DeskNav, LocationSheet, ServiceCard, SubPackageSheet, useAddHandler } from '../components/ui.jsx'
-import { collapseVisitChains, fullAddress, sectionEnabled } from '../lib/catalog.js'
+import { fullAddress, sectionEnabled } from '../lib/catalog.js'
 import { formatWhen, money } from '../lib/format.js'
 import { BOOKING_TABS, bookingTabById, bookingsForTab, defaultBookingsTab, statusMeta } from '../lib/status.js'
 import { useApp } from '../state/AppProvider.jsx'
@@ -346,7 +346,7 @@ function BookingsTab({ gated, initialView }) {
     )
   }
   const tab = bookingTabById(sub)
-  const rows = collapseVisitChains(bookingsForTab(app.bookings, tab.id))
+  const rows = bookingsForTab(app.bookings, tab.id)
   const completedCount = bookingsForTab(app.bookings, 'completed').length
   return (
     <div className="screen">
@@ -364,7 +364,7 @@ function BookingsTab({ gated, initialView }) {
               setSub(t.id)
             }}
           >
-            {t.label}
+            {t.label} ({bookingsForTab(app.bookings, t.id).length})
           </button>
         ))}
       </div>
@@ -389,6 +389,7 @@ function BookingsTab({ gated, initialView }) {
               <span className="chip">{statusMeta(b.status).text}</span>
             </div>
             <div className="title" style={{ marginTop: 8 }}>{b.serviceName}</div>
+            {b.packageName ? <div className="muted">{b.packageName}</div> : null}
             {b.vendorName ? <div className="muted">Provided by {b.vendorName}</div> : null}
             <div className="muted">{formatWhen(b.scheduledDate, b.scheduledTimeSlot)}</div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>

@@ -176,8 +176,13 @@ export function AppProvider({ children }) {
     }
     setBookingsLoading(true)
     try {
-      const res = await api.get('/customer/bookings?limit=50')
-      const rows = res.data?.bookings || res.bookings || (Array.isArray(res.data) ? res.data : [])
+      const first = await api.get('/customer/bookings?limit=50&page=1')
+      const rows = [...(first.data?.bookings || first.bookings || (Array.isArray(first.data) ? first.data : []))]
+      const totalPages = Math.max(1, Number(first.pagination?.totalPages || 1))
+      for (let page = 2; page <= totalPages; page += 1) {
+        const next = await api.get(`/customer/bookings?limit=50&page=${page}`)
+        rows.push(...(next.data?.bookings || next.bookings || []))
+      }
       setBookings(rows.map(parseBooking).filter((row) => row.id))
       setBookingsError('')
     } catch (err) {
