@@ -47,6 +47,21 @@ export const BOOKING_TABS = [
   { id: 'cancelled', label: 'Cancelled', statuses: ['CANCELLED', 'REFUND_PENDING', 'REFUNDED'] },
 ]
 
+export function bookingTabById(tabId) {
+  return BOOKING_TABS.find((tab) => tab.id === tabId) || BOOKING_TABS[0]
+}
+
+export function bookingsForTab(bookings, tabId) {
+  const tab = bookingTabById(tabId)
+  return (bookings || []).filter((booking) => tab.statuses.includes(normalizeStatus(booking.status)))
+}
+
+export function defaultBookingsTab(bookings, requested) {
+  if (requested && BOOKING_TABS.some((tab) => tab.id === requested)) return requested
+  const match = BOOKING_TABS.find((tab) => bookingsForTab(bookings, tab.id).length)
+  return match?.id || 'upcoming'
+}
+
 export function isActiveOrder(booking) {
   const s = normalizeStatus(booking?.status)
   return BOOKING_TABS[1].statuses.includes(s) || s === 'EMPLOYEE_ASSIGNED' || s === 'REQUESTED'

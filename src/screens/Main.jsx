@@ -4,7 +4,7 @@ import { Bell, CheckCircle, ChevronDown, Headset, Headphones, MapPin, Search, Sh
 import { BottomNav, DeskNav, LocationSheet, ServiceCard, SubPackageSheet, useAddHandler } from '../components/ui.jsx'
 import { collapseVisitChains, fullAddress, sectionEnabled } from '../lib/catalog.js'
 import { formatWhen, money } from '../lib/format.js'
-import { BOOKING_TABS, normalizeStatus, statusMeta } from '../lib/status.js'
+import { BOOKING_TABS, bookingTabById, bookingsForTab, defaultBookingsTab, statusMeta } from '../lib/status.js'
 import { useApp } from '../state/AppProvider.jsx'
 
 const WHY = [
@@ -56,7 +56,7 @@ export function MainScreen() {
       />
       {tab === 'home' && <HomeTab onSheet={() => setSheet(true)} onAdd={(svc) => add(svc, null, (s, p) => setPicker({ s, p }))} gated={gated} />}
       {tab === 'cart' && <CartTab />}
-      {tab === 'bookings' && <BookingsTab gated={gated} initialView={params.get('view') || 'upcoming'} />}
+      {tab === 'bookings' && <BookingsTab gated={gated} initialView={params.get('view')} />}
       {tab === 'profile' && <ProfileTab gated={gated} setTab={setTab} />}
 
       {tab !== 'cart' && app.cart.length > 0 ? (
@@ -320,13 +320,22 @@ function CartTab() {
 function BookingsTab({ gated, initialView }) {
   const app = useApp()
   const nav = useNavigate()
-  const [sub, setSub] = useState(initialView === 'completed' ? 'completed' : 'upcoming')
+  const requestedView = BOOKING_TABS.some((tab) => tab.id === initialView) ? initialView : ''
+  const [sub, setSub] = useState(requestedView || 'upcoming')
+  const [userPicked, setUserPicked] = useState(Boolean(requestedView))
   useEffect(() => {
     if (!app.user.isGuest) app.refreshBookings()
   }, [app.user.isGuest])
   useEffect(() => {
-    if (initialView === 'completed') setSub('completed')
-  }, [initialView])
+    if (requestedView) {
+      setSub(requestedView)
+      setUserPicked(true)
+    }
+  }, [requestedView])
+  useEffect(() => {
+    if (userPicked || app.bookingsLoading || app.bookingsError) return
+    setSub(defaultBookingsTab(app.bookings, ''))
+  }, [userPicked, app.bookings, app.bookingsLoading, app.bookingsError])
   if (app.user.isGuest) {
     return (
       <div className="screen empty guest-actions">
@@ -336,8 +345,9 @@ function BookingsTab({ gated, initialView }) {
       </div>
     )
   }
-  const tab = BOOKING_TABS.find((t) => t.id === sub)
-  const rows = collapseVisitChains(app.bookings.filter((b) => tab.statuses.includes(normalizeStatus(b.status))))
+  const tab = bookingTabById(sub)
+  const rows = collapseVisitChains(bookingsForTab(app.bookings, tab.id))
+  const completedCount = bookingsForTab(app.bookings, 'completed').length
   return (
     <div className="screen">
       <div className="page" style={{ background: '#fff' }}>
@@ -346,13 +356,31 @@ function BookingsTab({ gated, initialView }) {
       </div>
       <div className="tabs">
         {BOOKING_TABS.map((t) => (
-          <button key={t.id} className={`tab ${sub === t.id ? 'on' : ''}`} onClick={() => setSub(t.id)}>{t.label}</button>
+          <button
+            key={t.id}
+            className={`tab ${sub === t.id ? 'on' : ''}`}
+            onClick={() => {
+              setUserPicked(true)
+              setSub(t.id)
+            }}
+          >
+            {t.label}
+          </button>
         ))}
       </div>
       <div className="page">
         {app.bookingsLoading ? <div className="empty">Loading bookings…</div> : null}
         {app.bookingsError ? <div className="empty">{app.bookingsError}</div> : null}
-        {!app.bookingsLoading && !app.bookingsError && !rows.length ? <div className="empty">No {tab.label} Bookings</div> : null}
+        {!app.bookingsLoading && !app.bookingsError && !rows.length ? (
+          <div className="empty">
+            <div>No {tab.label} Bookings</div>
+            {tab.id === 'upcoming' && completedCount ? (
+              <button className="btn" style={{ marginTop: 12, width: 'auto' }} onClick={() => { setUserPicked(true); setSub('completed') }}>
+                View completed bookings
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="book-grid">
         {rows.map((b) => (
           <button key={b.id} className="card" style={{ width: '100%', textAlign: 'left' }} onClick={() => nav(`/booking/${b.id}`)}>
