@@ -67,14 +67,14 @@ export function DeskNav({ tab, onTab, cartCount, locationLabel, unreadCount, onL
         </button>
         <nav className="desk-links">
           {items.map((item) => (
-            <button key={item.id} className={`desk-link ${tab === item.id ? 'on' : ''}`} onClick={() => onTab(item.id)}>
+            <button key={item.id} className={`desk-link ${item.id === 'cart' ? 'cart' : ''} ${tab === item.id ? 'on' : ''}`} onClick={() => onTab(item.id)}>
               {item.label}
             </button>
           ))}
         </nav>
         <div style={{ display: 'flex' }}>
-          <button className="icon-btn" style={{ color: '#fff' }} onClick={onSupport} aria-label="Support"><Headset size={20} /></button>
-          <button className="icon-btn" style={{ color: '#fff', position: 'relative' }} onClick={onNotifications} aria-label="Notifications">
+          <button className="icon-btn" onClick={onSupport} aria-label="Support"><Headset size={20} /></button>
+          <button className="icon-btn" style={{ position: 'relative' }} onClick={onNotifications} aria-label="Notifications">
             <Bell size={20} />
             {unreadCount > 0 ? <span className="badge" style={{ right: 6, background: '#ef4444' }} /> : null}
           </button>
