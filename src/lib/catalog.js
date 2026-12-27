@@ -169,6 +169,7 @@ export function parseCoverage(data, fallbackContact = null) {
           hubName: contact.hubName || '',
           managerName: contact.managerName || '',
           phone: contact.phone || '',
+          hubPhone: contact.hubPhone || '',
           distanceKm: contact.distanceKm ?? null,
         }
       : null,

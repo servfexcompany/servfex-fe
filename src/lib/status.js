@@ -16,6 +16,7 @@ export const STATUS = {
   REFUNDED: { text: 'Refunded', cancel: false, reschedule: false, track: false, pin: false, contact: false, reveal: false },
   AWAITING_CUSTOMER_CONFIRMATION: { text: 'Awaiting Your Confirmation', cancel: false, reschedule: false, track: false, pin: false, contact: true, reveal: true },
   DISPUTED: { text: 'Dispute Under Review', cancel: false, reschedule: false, track: false, pin: false, contact: true, reveal: true },
+  ON_HOLD: { text: 'On Hold', cancel: true, reschedule: true, track: false, pin: false, contact: false, reveal: false },
   UNKNOWN: { text: 'Pending Update', cancel: false, reschedule: false, track: false, pin: false, contact: false, reveal: false },
 }
 
@@ -26,6 +27,7 @@ export function normalizeStatus(value) {
   if (raw === 'ASSIGNED') return 'EMPLOYEE_ASSIGNED'
   if (raw === 'AWAITING_PAYMENT') return 'PAYMENT_PENDING'
   if (raw === 'DECLINED') return 'CANCELLED'
+  if (raw === 'ON_HOLD') return 'ON_HOLD'
   return STATUS[raw] ? raw : 'UNKNOWN'
 }
 
@@ -34,7 +36,7 @@ export function statusMeta(value) {
 }
 
 export const BOOKING_TABS = [
-  { id: 'upcoming', label: 'Upcoming', statuses: ['REQUESTED', 'UNASSIGNED', 'EMPLOYEE_ASSIGNED'] },
+  { id: 'upcoming', label: 'Upcoming', statuses: ['REQUESTED', 'UNASSIGNED', 'EMPLOYEE_ASSIGNED', 'ON_HOLD', 'UNKNOWN'] },
   { id: 'active', label: 'Active', statuses: ['VENDOR_ACCEPTED', 'ON_THE_WAY', 'NEARBY', 'ARRIVED', 'ARRIVAL_VERIFIED', 'IN_PROGRESS', 'AWAITING_CUSTOMER_CONFIRMATION'] },
   { id: 'completed', label: 'Completed', statuses: ['COMPLETED', 'PAYMENT_PENDING', 'PAID', 'DISPUTED'] },
   { id: 'cancelled', label: 'Cancelled', statuses: ['CANCELLED', 'REFUND_PENDING', 'REFUNDED'] },

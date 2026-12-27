@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { MapPin, Wrench } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { searchPlace as lookupPlace } from '../lib/geo.js'
 import { useApp } from '../state/AppProvider.jsx'
 
 export function SplashScreen() {
@@ -72,13 +73,15 @@ export function LocationGate() {
     setBusy(true)
     setError('')
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`)
-      const rows = await res.json()
-      if (!rows?.[0]) throw new Error('No matching place found')
+      const place = await lookupPlace(query)
+      if (!place?.lat || !place?.lng) throw new Error('No matching place found')
       setLocation({
-        label: rows[0].display_name.split(',').slice(0, 2).join(',').trim(),
-        lat: Number(rows[0].lat),
-        lng: Number(rows[0].lon),
+        label: place.label || query,
+        lat: place.lat,
+        lng: place.lng,
+        city: place.city || '',
+        state: place.state || '',
+        postalCode: place.postalCode || '',
         addressId: null,
       })
     } catch (err) {

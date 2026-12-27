@@ -24,8 +24,12 @@ export function MainScreen() {
   const [picker, setPicker] = useState(null)
   const add = useAddHandler()
 
-  function setTab(next) {
-    setParams(next === 'home' ? {} : { tab: next })
+  function setTab(next, extra = {}) {
+    if (next === 'home') {
+      setParams({})
+      return
+    }
+    setParams({ tab: next, ...extra })
   }
 
   function gated(path) {
@@ -52,7 +56,7 @@ export function MainScreen() {
       />
       {tab === 'home' && <HomeTab onSheet={() => setSheet(true)} onAdd={(svc) => add(svc, null, (s, p) => setPicker({ s, p }))} gated={gated} />}
       {tab === 'cart' && <CartTab />}
-      {tab === 'bookings' && <BookingsTab gated={gated} />}
+      {tab === 'bookings' && <BookingsTab gated={gated} initialView={params.get('view') || 'upcoming'} />}
       {tab === 'profile' && <ProfileTab gated={gated} setTab={setTab} />}
 
       {tab !== 'cart' && app.cart.length > 0 ? (
@@ -313,10 +317,16 @@ function CartTab() {
   )
 }
 
-function BookingsTab({ gated }) {
+function BookingsTab({ gated, initialView }) {
   const app = useApp()
   const nav = useNavigate()
-  const [sub, setSub] = useState('upcoming')
+  const [sub, setSub] = useState(initialView === 'completed' ? 'completed' : 'upcoming')
+  useEffect(() => {
+    if (!app.user.isGuest) app.refreshBookings()
+  }, [app.user.isGuest])
+  useEffect(() => {
+    if (initialView === 'completed') setSub('completed')
+  }, [initialView])
   if (app.user.isGuest) {
     return (
       <div className="screen empty guest-actions">
@@ -340,7 +350,9 @@ function BookingsTab({ gated }) {
         ))}
       </div>
       <div className="page">
-        {!rows.length ? <div className="empty">No {tab.label} Bookings</div> : null}
+        {app.bookingsLoading ? <div className="empty">Loading bookings…</div> : null}
+        {app.bookingsError ? <div className="empty">{app.bookingsError}</div> : null}
+        {!app.bookingsLoading && !app.bookingsError && !rows.length ? <div className="empty">No {tab.label} Bookings</div> : null}
         <div className="book-grid">
         {rows.map((b) => (
           <button key={b.id} className="card" style={{ width: '100%', textAlign: 'left' }} onClick={() => nav(`/booking/${b.id}`)}>
@@ -367,6 +379,9 @@ function ProfileTab({ gated, setTab }) {
   const app = useApp()
   const nav = useNavigate()
   const [confirm, setConfirm] = useState(false)
+  useEffect(() => {
+    if (!app.user.isGuest) app.refreshBookings()
+  }, [app.user.isGuest])
   if (app.user.isGuest) {
     return (
       <div className="screen empty guest-actions">
@@ -395,7 +410,16 @@ function ProfileTab({ gated, setTab }) {
       <div className="card">
         <div className="muted">Account & Preferences</div>
         <button className="row-btn" onClick={() => gated('/addresses')}>Saved Addresses</button>
-        <button className="row-btn" onClick={() => setTab('bookings')}>Booking History</button>
+        <button className="row-btn" onClick={() => setTab('bookings', { view: 'completed' })}>Booking History</button>
+        {app.bookingsLoading ? <div className="muted" style={{ padding: '8px 0' }}>Loading booking history…</div> : null}
+        {app.bookingsError ? <div className="muted" style={{ padding: '8px 0', color: 'var(--error)' }}>{app.bookingsError}</div> : null}
+        {!app.bookingsLoading && !app.bookingsError && !app.bookings.length ? <div className="muted" style={{ padding: '8px 0' }}>No bookings yet</div> : null}
+        {app.bookings.slice(0, 5).map((b) => (
+          <button key={b.id} className="row-btn" onClick={() => nav(`/booking/${b.id}`)}>
+            <strong>{b.serviceName}</strong>
+            <div className="muted">#{b.bookingNumber} · {statusMeta(b.status).text}</div>
+          </button>
+        ))}
         <button className="row-btn" onClick={() => gated('/notifications')}>Notifications</button>
       </div>
       <div className="card">

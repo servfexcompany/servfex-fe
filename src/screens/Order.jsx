@@ -205,10 +205,15 @@ export function WaitingScreen() {
   const idList = (ids || '').split(',').filter(Boolean)
 
   useEffect(() => {
+    idList.forEach((id) => app.joinBooking(id))
+    return () => idList.forEach((id) => app.leaveBooking(id))
+  }, [ids])
+
+  useEffect(() => {
     Promise.all(idList.map((id) => api.get(`/customer/bookings/${id}`))).then((list) => {
       setRows(list.map((res) => parseBooking(res.data?.booking || res.data)))
     }).catch(() => {})
-  }, [ids])
+  }, [ids, app.socketTick])
 
   const first = rows[0]
   const status = normalizeStatus(first?.status)
@@ -280,7 +285,12 @@ export function BookingDetailsScreen() {
     }
   }
 
-  useEffect(() => { load().catch(() => {}) }, [id])
+  useEffect(() => {
+    app.joinBooking(id)
+    return () => app.leaveBooking(id)
+  }, [id])
+
+  useEffect(() => { load().catch(() => {}) }, [id, app.socketTick, app.locationTick])
 
   if (!booking) return <div className="phone empty">Loading…</div>
   const lat = track?.professional?.latitude || booking.address.latitude
@@ -369,6 +379,7 @@ export function ChatScreen() {
   const [messages, setMessages] = useState([])
   const [text, setText] = useState('')
   const [closed, setClosed] = useState(false)
+  const app = useApp()
   const me = useMemo(() => JSON.parse(localStorage.getItem('servfex_user') || '{}'), [])
 
   async function load() {
@@ -376,7 +387,11 @@ export function ChatScreen() {
     setMessages(res.data?.messages || [])
     setClosed(res.data?.chatAvailable === false)
   }
-  useEffect(() => { load().catch(() => {}) }, [id])
+  useEffect(() => {
+    app.joinBooking(id)
+    return () => app.leaveBooking(id)
+  }, [id])
+  useEffect(() => { load().catch(() => {}) }, [id, app.chatTick, app.socketTick])
 
   async function send(body) {
     await api.post(`/customer/bookings/${id}/messages`, body)

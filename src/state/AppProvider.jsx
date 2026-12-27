@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
 import { api, apiOrigin, clearTokens, getToken, setTokens } from '../lib/api.js'
 import {
@@ -10,6 +10,7 @@ import {
   parseService,
 } from '../lib/catalog.js'
 import { locQuery, withLoc } from '../lib/format.js'
+import { reversePlace } from '../lib/geo.js'
 
 const AppContext = createContext(null)
 
@@ -30,6 +31,14 @@ function readJson(key, fallback) {
   }
 }
 
+function readStoredLocation() {
+  const stored = readJson(KEYS.location, null)
+  const lat = Number(stored?.lat)
+  const lng = Number(stored?.lng)
+  if (!stored || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null
+  return { ...stored, lat, lng }
+}
+
 function guestUser() {
   return { id: '', name: 'Guest', phone: '', email: '', profilePhotoUrl: '', isGuest: true }
 }
@@ -37,8 +46,8 @@ function guestUser() {
 export function AppProvider({ children }) {
   const [booting, setBooting] = useState(true)
   const [user, setUser] = useState(() => readJson(KEYS.user, guestUser()))
-  const [location, setLocationState] = useState(() => readJson(KEYS.location, null))
-  const [locationGranted, setLocationGranted] = useState(Boolean(readJson(KEYS.location, null)))
+  const [location, setLocationState] = useState(() => readStoredLocation())
+  const [locationGranted, setLocationGranted] = useState(Boolean(readStoredLocation()))
   const [cart, setCart] = useState(() => readJson(KEYS.cart, []))
   const [onboardingDone, setOnboardingDone] = useState(() => localStorage.getItem(KEYS.onboarding) === '1')
   const [layout, setLayout] = useState(null)
@@ -47,11 +56,17 @@ export function AppProvider({ children }) {
   const [coverage, setCoverage] = useState({ inServiceArea: true, resolved: false })
   const [addresses, setAddresses] = useState([])
   const [bookings, setBookings] = useState([])
+  const [bookingsError, setBookingsError] = useState('')
+  const [bookingsLoading, setBookingsLoading] = useState(false)
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [toast, setToast] = useState(null)
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [socketTick, setSocketTick] = useState(0)
+  const [locationTick, setLocationTick] = useState(0)
+  const [chatTick, setChatTick] = useState(0)
+  const socketRef = useRef(null)
+  const joinedBookingsRef = useRef(new Set())
   const [pendingAuthPath, setPendingAuthPath] = useState(sessionStorage.getItem('servfex_pending_path') || '')
 
   const showToast = useCallback((message, action) => {
@@ -64,12 +79,18 @@ export function AppProvider({ children }) {
   }, [])
 
   const setLocation = useCallback((next) => {
-    setLocationState(next)
-    if (next) {
-      localStorage.setItem(KEYS.location, JSON.stringify(next))
+    const lat = Number(next?.lat)
+    const lng = Number(next?.lng)
+    const saved = next && Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)
+      ? { ...next, lat, lng, label: next.label || 'Selected location' }
+      : null
+    setLocationState(saved)
+    if (saved) {
+      localStorage.setItem(KEYS.location, JSON.stringify(saved))
       setLocationGranted(true)
     } else {
       localStorage.removeItem(KEYS.location)
+      setLocationGranted(false)
     }
   }, [])
 
@@ -140,22 +161,29 @@ export function AppProvider({ children }) {
     }
     try {
       const res = await api.get('/customer/addresses')
-      setAddresses((res.data?.addresses || []).map(parseAddress))
-    } catch {
-      setAddresses([])
+      const rows = res.data?.addresses || res.addresses || []
+      setAddresses(rows.map(parseAddress))
+    } catch (err) {
+      showToast(err.message || 'Could not load saved addresses')
     }
-  }, [])
+  }, [showToast])
 
   const refreshBookings = useCallback(async () => {
     if (!getToken()) {
       setBookings([])
+      setBookingsError('')
       return
     }
+    setBookingsLoading(true)
     try {
       const res = await api.get('/customer/bookings?limit=50')
-      setBookings((res.data?.bookings || []).map(parseBooking))
-    } catch {
-      /* keep last */
+      const rows = res.data?.bookings || res.bookings || (Array.isArray(res.data) ? res.data : [])
+      setBookings(rows.map(parseBooking).filter((row) => row.id))
+      setBookingsError('')
+    } catch (err) {
+      setBookingsError(err.message || 'Could not load bookings')
+    } finally {
+      setBookingsLoading(false)
     }
   }, [])
 
@@ -210,22 +238,61 @@ export function AppProvider({ children }) {
     }
   }, [user.isGuest, refreshAddresses, refreshBookings, refreshNotifications, refreshProfile, socketTick])
 
+  const joinBooking = useCallback((bookingId) => {
+    if (!bookingId) return
+    joinedBookingsRef.current.add(bookingId)
+    socketRef.current?.emit('booking:join', { bookingId })
+  }, [])
+
+  const leaveBooking = useCallback((bookingId) => {
+    if (!bookingId) return
+    joinedBookingsRef.current.delete(bookingId)
+    socketRef.current?.emit('booking:leave', { bookingId })
+  }, [])
+
   useEffect(() => {
     if (user.isGuest || !getToken()) return undefined
     const socket = io(apiOrigin(), {
       path: '/api/socket.io',
-      transports: ['websocket', 'polling'],
+      // Browser live updates use polling. A websocket upgrade through the API proxy
+      // can drop the Engine.IO session, so the site never receives location or chat.
+      transports: ['polling'],
+      upgrade: false,
+      withCredentials: true,
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1500,
       auth: { token: getToken() },
     })
+    socketRef.current = socket
     const bump = () => setSocketTick(Date.now())
+    const joinOpenRooms = () => {
+      if (coverage.matchedHubId) socket.emit('hub:join', { hubId: coverage.matchedHubId })
+      for (const bookingId of joinedBookingsRef.current) {
+        socket.emit('booking:join', { bookingId })
+      }
+    }
+    socket.on('connect', () => {
+      joinOpenRooms()
+      bump()
+    })
     socket.on('booking:updated', bump)
     socket.on('booking:new', bump)
     socket.on('booking:assignment', bump)
-    socket.on('booking:location', bump)
-    socket.on('booking:chat', bump)
+    socket.on('booking:location', () => {
+      bump()
+      setLocationTick(Date.now())
+    })
+    socket.on('booking:chat', () => {
+      bump()
+      setChatTick(Date.now())
+    })
     socket.on('hub:catalog', bump)
-    if (coverage.matchedHubId) socket.emit('hub:join', { hubId: coverage.matchedHubId })
-    return () => socket.disconnect()
+    if (socket.connected) joinOpenRooms()
+    return () => {
+      socket.disconnect()
+      if (socketRef.current === socket) socketRef.current = null
+    }
   }, [user.isGuest, coverage.matchedHubId])
 
   const addToCart = useCallback((service, pkg, quantity = 1) => {
@@ -307,21 +374,16 @@ export function AppProvider({ children }) {
       async (pos) => {
         const lat = pos.coords.latitude
         const lng = pos.coords.longitude
-        let label = `GPS (${lat.toFixed(2)}, ${lng.toFixed(2)})`
-        try {
-          const geo = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`, {
-            headers: { Accept: 'application/json' },
-          }).then((r) => r.json())
-          const a = geo.address || {}
-          const locality = a.suburb || a.neighbourhood || a.village || a.town || a.city_district || a.city
-          const city = a.city || a.town || a.state_district || a.state
-          label = locality && city && locality !== city ? `${locality}, ${city}` : (locality || city || label)
-        } catch {
-          /* keep GPS label */
-        }
-        const next = { label, lat, lng, addressId: null }
+        const next = { label: `GPS (${lat.toFixed(2)}, ${lng.toFixed(2)})`, lat, lng, addressId: null }
         setLocation(next)
-        resolve(next)
+        try {
+          const place = await reversePlace(lat, lng)
+          const labeled = { ...next, label: place.label || next.label, city: place.city, state: place.state, postalCode: place.postalCode }
+          setLocation(labeled)
+          resolve(labeled)
+        } catch {
+          resolve(next)
+        }
       },
       () => reject(new Error('Allow location access to see services near you')),
       { enableHighAccuracy: true, timeout: 15000 },
@@ -342,10 +404,17 @@ export function AppProvider({ children }) {
     coverage,
     addresses,
     bookings,
+    bookingsError,
+    bookingsLoading,
     notifications,
     unreadCount,
     toast,
     catalogLoading,
+    socketTick,
+    locationTick,
+    chatTick,
+    joinBooking,
+    leaveBooking,
     pendingAuthPath,
     locQuery: locQuery(location),
     outOfServiceArea: coverage.resolved && !coverage.inServiceArea,

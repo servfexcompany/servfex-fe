@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { listingImage, listingOriginal, listingPrice, listingTitle } from '../lib/catalog.js'
 import { money } from '../lib/format.js'
+import { reversePlace, searchPlace } from '../lib/geo.js'
 import { useApp } from '../state/AppProvider.jsx'
 
 export function TopBar({ title, onBack, right }) {
@@ -110,6 +111,7 @@ export function LocationSheet({ onClose, onPicked }) {
   const { location, addresses, detectGps, setLocation, user } = useApp()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
 
   async function useGps() {
     setBusy(true)
@@ -138,17 +140,72 @@ export function LocationSheet({ onClose, onPicked }) {
           </div>
         </button>
         {error ? <p style={{ color: 'var(--error)' }}>{error}</p> : null}
+        <input className="field" style={{ marginTop: 12 }} placeholder="Search area, city, or pin code" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <button
+          className="btn outline"
+          style={{ marginTop: 8 }}
+          disabled={!query.trim() || busy}
+          onClick={async () => {
+            setBusy(true)
+            setError('')
+            try {
+              const place = await searchPlace(query)
+              if (!place?.lat || !place?.lng) throw new Error('No matching place found')
+              const next = {
+                label: place.label || query,
+                lat: place.lat,
+                lng: place.lng,
+                city: place.city || '',
+                state: place.state || '',
+                postalCode: place.postalCode || '',
+                addressId: null,
+              }
+              setLocation(next)
+              onPicked?.(next)
+              onClose()
+            } catch (err) {
+              setError(err.message || 'Could not find that place')
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          Use this location
+        </button>
         <div className="muted" style={{ marginTop: 16, fontSize: 12, fontWeight: 700 }}>SAVED LOCATIONS</div>
         {!user.isGuest && addresses.length === 0 ? <p className="muted">No saved locations yet</p> : null}
         {addresses.slice(0, 2).map((addr) => (
           <button
             key={addr.id}
             className="row-btn"
-            onClick={() => {
+            onClick={async () => {
+              let lat = Number(addr.latitude)
+              let lng = Number(addr.longitude)
+              if (!lat || !lng) {
+                setBusy(true)
+                setError('')
+                try {
+                  const place = await searchPlace([addr.addressLine1, addr.city, addr.postalCode].filter(Boolean).join(', '))
+                  lat = Number(place?.lat)
+                  lng = Number(place?.lng)
+                } catch (err) {
+                  setError(err.message || 'This saved address has no map location')
+                  setBusy(false)
+                  return
+                }
+                setBusy(false)
+              }
+              if (!lat || !lng) {
+                setError('This saved address has no map location')
+                return
+              }
               const next = {
                 label: `${addr.label} • ${addr.city || addr.addressLine1}`,
-                lat: addr.latitude,
-                lng: addr.longitude,
+                lat,
+                lng,
+                city: addr.city || '',
+                state: addr.state || '',
+                postalCode: addr.postalCode || '',
                 addressId: addr.id,
               }
               setLocation(next)
