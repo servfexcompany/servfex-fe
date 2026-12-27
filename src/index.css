@@ -405,6 +405,14 @@ img { max-width: 100%; display: block; }
   height: 220px; border-radius: 14px; overflow: hidden; background: #dbeafe; position: relative;
 }
 .map iframe { width: 100%; height: 100%; border: 0; }
+.map-legend {
+  display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px;
+  font-size: 12px; font-weight: 600; color: var(--charcoal);
+}
+.map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.map-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.map-dot.pro { background: #2563eb; }
+.map-dot.you { background: #dc2626; }
 
 .subgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .subcard { background: #fff; border: 1px solid var(--divider); border-radius: 16px; overflow: hidden; text-align: left; padding: 0; }

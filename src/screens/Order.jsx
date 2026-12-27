@@ -358,7 +358,13 @@ export function BookingDetailsScreen() {
   const proLat = Number(track?.professional?.latitude)
   const proLng = Number(track?.professional?.longitude)
   const hasProLocation = Number.isFinite(proLat) && Number.isFinite(proLng) && !(proLat === 0 && proLng === 0)
+  const userLat = Number(track?.customer?.latitude ?? booking.address?.latitude)
+  const userLng = Number(track?.customer?.longitude ?? booking.address?.longitude)
+  const hasUserLocation = Number.isFinite(userLat) && Number.isFinite(userLng) && !(userLat === 0 && userLng === 0)
   const trackingOpen = canTrackProfessional(booking.status)
+  const mapSrc = hasProLocation && hasUserLocation
+    ? `https://maps.google.com/maps?saddr=${proLat},${proLng}&daddr=${userLat},${userLng}&output=embed`
+    : `https://maps.google.com/maps?q=${proLat},${proLng}&z=15&output=embed`
 
   return (
     <div className="phone">
@@ -374,8 +380,12 @@ export function BookingDetailsScreen() {
             {hasProLocation ? (
               <>
                 {track?.etaMinutes ? <div className="muted">ETA {track.etaMinutes} min</div> : null}
+                <div className="map-legend">
+                  <span><i className="map-dot pro" /> {hasUserLocation ? 'A · Professional' : 'Professional'}</span>
+                  {hasUserLocation ? <span><i className="map-dot you" /> B · Your location</span> : null}
+                </div>
                 <div className="map" style={{ marginTop: 8 }}>
-                  <iframe title="map" src={`https://maps.google.com/maps?q=${proLat},${proLng}&z=14&output=embed`} />
+                  <iframe title="Live route from professional to your location" src={mapSrc} />
                 </div>
               </>
             ) : (
