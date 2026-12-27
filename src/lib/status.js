@@ -7,7 +7,7 @@ export const STATUS = {
   NEARBY: { text: 'Reaching Soon (<500m)', cancel: false, reschedule: false, track: true, pin: true, contact: true, reveal: true },
   ARRIVED: { text: 'Professional Arrived', cancel: false, reschedule: false, track: true, pin: true, contact: true, reveal: true },
   ARRIVAL_VERIFIED: { text: 'Arrival Verified', cancel: false, reschedule: false, track: false, pin: false, contact: true, reveal: true },
-  IN_PROGRESS: { text: 'Service In Progress', cancel: false, reschedule: false, track: false, pin: true, contact: true, reveal: true },
+  IN_PROGRESS: { text: 'Service In Progress', cancel: false, reschedule: false, track: true, pin: true, contact: true, reveal: true },
   COMPLETED: { text: 'Service Completed', cancel: false, reschedule: false, track: false, pin: false, contact: false, reveal: false },
   PAYMENT_PENDING: { text: 'Payment Due', cancel: false, reschedule: false, track: false, pin: false, contact: false, reveal: false },
   PAID: { text: 'Payment Completed', cancel: false, reschedule: false, track: false, pin: false, contact: false, reveal: false },
@@ -33,6 +33,11 @@ export function normalizeStatus(value) {
 
 export function statusMeta(value) {
   return STATUS[normalizeStatus(value)] || STATUS.UNKNOWN
+}
+
+export function canTrackProfessional(value) {
+  const raw = String(value || '').trim().toUpperCase()
+  return ['ASSIGNED', 'ACCEPTED', 'ON_THE_WAY', 'NEARBY', 'ARRIVED', 'IN_PROGRESS'].includes(raw)
 }
 
 export const BOOKING_TABS = [

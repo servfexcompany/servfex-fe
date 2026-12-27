@@ -4,7 +4,7 @@ import { TopBar } from '../components/ui.jsx'
 import { api } from '../lib/api.js'
 import { fullAddress, parseBooking } from '../lib/catalog.js'
 import { formatClock, formatWhen, money, upcomingDates, uuid } from '../lib/format.js'
-import { normalizeStatus, statusMeta } from '../lib/status.js'
+import { canTrackProfessional, normalizeStatus, statusMeta } from '../lib/status.js'
 import { useApp } from '../state/AppProvider.jsx'
 
 export function BookingFlowScreen() {
@@ -210,9 +210,35 @@ export function WaitingScreen() {
   }, [ids])
 
   useEffect(() => {
-    Promise.all(idList.map((id) => api.get(`/customer/bookings/${id}`))).then((list) => {
-      setRows(list.map((res) => parseBooking(res.data?.booking || res.data)))
-    }).catch(() => {})
+    Promise.all(idList.map(async (id) => {
+      const res = await api.get(`/customer/bookings/${id}`)
+      const parsed = parseBooking(res.data?.booking || res.data)
+      if (!parsed.pendingPackageChange) {
+        try {
+          const change = await api.get(`/customer/bookings/${id}/package-change`)
+          parsed.pendingPackageChange = change.data?.pendingPackageChange || null
+        } catch {
+          parsed.pendingPackageChange = null
+        }
+      }
+      return parsed
+    })).then(setRows).catch(() => {})
+    const timer = setInterval(() => {
+      Promise.all(idList.map(async (id) => {
+        const res = await api.get(`/customer/bookings/${id}`)
+        const parsed = parseBooking(res.data?.booking || res.data)
+        if (!parsed.pendingPackageChange) {
+          try {
+            const change = await api.get(`/customer/bookings/${id}/package-change`)
+            parsed.pendingPackageChange = change.data?.pendingPackageChange || null
+          } catch {
+            parsed.pendingPackageChange = null
+          }
+        }
+        return parsed
+      })).then(setRows).catch(() => {})
+    }, 4000)
+    return () => clearInterval(timer)
   }, [ids, app.socketTick])
 
   const first = rows[0]
@@ -241,6 +267,9 @@ export function WaitingScreen() {
             <div className="muted">{fullAddress(first.address)}</div>
           </div>
         ) : null}
+        {rows.find((row) => row.pendingPackageChange) ? (
+          <button className="btn" onClick={() => nav(`/booking/${rows.find((row) => row.pendingPackageChange).id}`)}>Review package update</button>
+        ) : null}
         {assigned ? <button className="btn" onClick={() => nav(`/booking/${first.id}`)}>Track Expert on Live Map</button> : null}
         <button className="btn outline" style={{ marginTop: 8 }} onClick={() => nav('/?tab=bookings')}>View in My Bookings</button>
         {!cancelled && statusMeta(first?.status).cancel ? <button className="btn danger" style={{ marginTop: 8 }} onClick={cancel}>Cancel Request</button> : null}
@@ -254,6 +283,7 @@ export function BookingDetailsScreen() {
   const nav = useNavigate()
   const app = useApp()
   const [booking, setBooking] = useState(null)
+  const [loadError, setLoadError] = useState('')
   const [pin, setPin] = useState('')
   const [pinType, setPinType] = useState('START')
   const [track, setTrack] = useState(null)
@@ -262,9 +292,33 @@ export function BookingDetailsScreen() {
   const [issue, setIssue] = useState('')
   const meta = statusMeta(booking?.status)
 
+  async function pendingChangeFor(bookingId) {
+    try {
+      const res = await api.get(`/customer/bookings/${bookingId}/package-change`)
+      return res.data?.pendingPackageChange || null
+    } catch {
+      return null
+    }
+  }
+
   async function load() {
+    setLoadError('')
     const res = await api.get(`/customer/bookings/${id}`)
     const parsed = parseBooking(res.data?.booking || res.data)
+    let pending = parsed.pendingPackageChange || await pendingChangeFor(parsed.id)
+    let hostId = parsed.id
+    if (!pending) {
+      for (const siblingId of parsed.siblingBookingIds.filter((sid) => sid && sid !== parsed.id)) {
+        const siblingPending = await pendingChangeFor(siblingId)
+        if (siblingPending) {
+          pending = siblingPending
+          hostId = siblingId
+          break
+        }
+      }
+    }
+    parsed.pendingPackageChange = pending
+    parsed.packageChangeBookingId = hostId
     setBooking(parsed)
     if (metaPin(parsed.status)) {
       try {
@@ -275,13 +329,15 @@ export function BookingDetailsScreen() {
         setPin(parsed.startOtp || parsed.completionOtp || '')
       }
     }
-    if (statusMeta(parsed.status).track) {
+    if (canTrackProfessional(parsed.status)) {
       try {
         const t = await api.get(`/customer/bookings/${id}/tracking`)
         setTrack(t.data?.tracking || t.data)
       } catch {
         setTrack(null)
       }
+    } else {
+      setTrack(null)
     }
   }
 
@@ -290,11 +346,19 @@ export function BookingDetailsScreen() {
     return () => app.leaveBooking(id)
   }, [id])
 
-  useEffect(() => { load().catch(() => {}) }, [id, app.socketTick, app.locationTick])
+  useEffect(() => {
+    load().catch((err) => setLoadError(err.message || 'Could not load this order'))
+    const timer = setInterval(() => {
+      load().catch(() => {})
+    }, 4000)
+    return () => clearInterval(timer)
+  }, [id, app.socketTick, app.locationTick])
 
-  if (!booking) return <div className="phone empty">Loading…</div>
-  const lat = track?.professional?.latitude || booking.address.latitude
-  const lng = track?.professional?.longitude || booking.address.longitude
+  if (!booking) return <div className="phone empty">{loadError || 'Loading…'}</div>
+  const proLat = Number(track?.professional?.latitude)
+  const proLng = Number(track?.professional?.longitude)
+  const hasProLocation = Number.isFinite(proLat) && Number.isFinite(proLng) && !(proLat === 0 && proLng === 0)
+  const trackingOpen = canTrackProfessional(booking.status)
 
   return (
     <div className="phone">
@@ -304,13 +368,19 @@ export function BookingDetailsScreen() {
           <div className="h2">{meta.reveal ? meta.text : 'Order Confirmed'}</div>
           <p className="muted">{booking.serviceName}</p>
         </div>
-        {meta.track && lat && lng ? (
+        {trackingOpen ? (
           <div className="card">
             <strong>Live Route & Tracking</strong>
-            {track?.etaMinutes ? <div className="muted">ETA {track.etaMinutes} min</div> : null}
-            <div className="map" style={{ marginTop: 8 }}>
-              <iframe title="map" src={`https://maps.google.com/maps?q=${lat},${lng}&z=14&output=embed`} />
-            </div>
+            {hasProLocation ? (
+              <>
+                {track?.etaMinutes ? <div className="muted">ETA {track.etaMinutes} min</div> : null}
+                <div className="map" style={{ marginTop: 8 }}>
+                  <iframe title="map" src={`https://maps.google.com/maps?q=${proLat},${proLng}&z=14&output=embed`} />
+                </div>
+              </>
+            ) : (
+              <div className="muted" style={{ marginTop: 8 }}>Waiting for the professional’s live location.</div>
+            )}
           </div>
         ) : null}
         {pin ? (
@@ -324,7 +394,13 @@ export function BookingDetailsScreen() {
           <strong>Service Details</strong>
           <div>{booking.serviceName}</div>
           <div className="muted">{booking.packageName}</div>
-          <div>{money(booking.totalAmount)}</div>
+          {(booking.lineItems || []).map((item) => (
+            <div key={item.id || item.name} className="muted">{item.name} · {money(item.unitPrice)}</div>
+          ))}
+          {(booking.visitChain || []).filter((row) => row.id !== booking.id).map((row) => (
+            <div key={row.id} className="muted">{row.packageName || 'Added service'} · {money(row.totalAmount)}</div>
+          ))}
+          <div>{money(booking.visitChain?.length > 1 ? booking.visitChain.reduce((sum, row) => sum + Number(row.totalAmount || 0), 0) : booking.totalAmount)}</div>
           <div className="muted">{formatWhen(booking.scheduledDate, booking.scheduledTimeSlot)}</div>
           <div className="muted">{fullAddress(booking.address)}</div>
         </div>
@@ -339,9 +415,15 @@ export function BookingDetailsScreen() {
         {booking.pendingPackageChange ? (
           <div className="card">
             <strong>Package update request</strong>
-            <p>Your expert has changed the package / added package(s).</p>
-            <button className="btn" onClick={() => api.post(`/customer/bookings/${id}/package-change/respond`, { accept: true }).then(load)}>Accept & update order</button>
-            <button className="btn outline" style={{ marginTop: 8 }} onClick={() => api.post(`/customer/bookings/${id}/package-change/respond`, { accept: false }).then(load)}>Reject — keep original</button>
+            <p>
+              Your expert has {String(booking.pendingPackageChange.mode || '').toUpperCase() === 'REPLACE' ? 'changed the package' : 'added a new order to this visit'}
+              {': '}
+              {(booking.pendingPackageChange.proposedItems || []).map((item) => item.name).filter(Boolean).join(', ') || 'updated package'}.
+            </p>
+            <div className="muted">Old price: {money(booking.pendingPackageChange.oldTotal)}</div>
+            <div><strong>New price to pay: {money(booking.pendingPackageChange.newTotal)}</strong></div>
+            <button className="btn" style={{ marginTop: 8 }} onClick={() => api.post(`/customer/bookings/${booking.packageChangeBookingId || id}/package-change/respond`, { accept: true }).then(load)}>Accept & update order</button>
+            <button className="btn outline" style={{ marginTop: 8 }} onClick={() => api.post(`/customer/bookings/${booking.packageChangeBookingId || id}/package-change/respond`, { accept: false }).then(load)}>Reject — keep original</button>
           </div>
         ) : null}
         {['COMPLETED', 'PAID', 'PAYMENT_PENDING', 'AWAITING_CUSTOMER_CONFIRMATION', 'DISPUTED'].includes(normalizeStatus(booking.status)) ? (
