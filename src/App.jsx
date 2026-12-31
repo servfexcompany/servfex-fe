@@ -10,7 +10,10 @@ import { AddressesScreen, NotificationsScreen, SupportScreen } from './screens/A
 import { WalletScreen } from './screens/Wallet.jsx'
 import { NewYearLanding } from './screens/NewYearLanding.jsx'
 
+const hostedStatic = import.meta.env.PROD
+
 function landingRequested() {
+  if (hostedStatic) return true
   const path = window.location.pathname
   if (path === '/happy-new-year') return true
   return path === '/' && sessionStorage.getItem('servfex_ny_landing') !== 'seen'
@@ -71,6 +74,7 @@ export default function App() {
   const showApp = !landingOpen && (!splashOpen || (splashExit && homeReady))
 
   function enterApp() {
+    if (hostedStatic) return
     sessionStorage.setItem('servfex_ny_landing', 'seen')
     setLandingOpen(false)
     setSplashOpen(true)

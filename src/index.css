@@ -1339,6 +1339,12 @@ p { margin: 0; }
   line-height: 1;
   color: #fff;
 }
+.ny-tag {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, .68);
+}
 .ny-wish {
   margin-top: 28px;
   font-size: 18px;
@@ -1353,12 +1359,6 @@ p { margin: 0; }
   font-weight: 700;
   line-height: 0.95;
   color: #fff;
-}
-.ny-tag {
-  margin-top: 14px;
-  font-size: 15px;
-  line-height: 1.4;
-  color: rgba(255, 255, 255, .68);
 }
 .ny-cta {
   margin-top: 32px;
