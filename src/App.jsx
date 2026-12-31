@@ -8,6 +8,13 @@ import { CategoryScreen, SearchScreen, SectionScreen, ServiceScreen } from './sc
 import { BookingDetailsScreen, BookingFlowScreen, ChatScreen, WaitingScreen } from './screens/Order.jsx'
 import { AddressesScreen, NotificationsScreen, SupportScreen } from './screens/Account.jsx'
 import { WalletScreen } from './screens/Wallet.jsx'
+import { NewYearLanding } from './screens/NewYearLanding.jsx'
+
+function landingRequested() {
+  const path = window.location.pathname
+  if (path === '/happy-new-year') return true
+  return path === '/' && sessionStorage.getItem('servfex_ny_landing') !== 'seen'
+}
 
 function Guard({ children, auth = false }) {
   const app = useApp()
@@ -23,7 +30,8 @@ function Guard({ children, auth = false }) {
 
 export default function App() {
   const app = useApp()
-  const [splashOpen, setSplashOpen] = useState(true)
+  const [landingOpen, setLandingOpen] = useState(landingRequested)
+  const [splashOpen, setSplashOpen] = useState(() => !landingRequested())
   const [splashExit, setSplashExit] = useState(false)
   const [splashKey, setSplashKey] = useState(0)
   const hiddenAt = useRef(0)
@@ -60,7 +68,20 @@ export default function App() {
     }
   }, [])
 
-  const showApp = !splashOpen || (splashExit && homeReady)
+  const showApp = !landingOpen && (!splashOpen || (splashExit && homeReady))
+
+  function enterApp() {
+    sessionStorage.setItem('servfex_ny_landing', 'seen')
+    setLandingOpen(false)
+    setSplashOpen(true)
+    if (window.location.pathname === '/happy-new-year') {
+      window.history.replaceState(null, '', '/')
+    }
+  }
+
+  if (landingOpen) {
+    return <NewYearLanding onContinue={enterApp} />
+  }
 
   return (
     <>

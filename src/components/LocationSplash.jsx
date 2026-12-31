@@ -1,7 +1,5 @@
 import { useEffect, useRef } from 'react'
 
-const liveLanding = import.meta.env.PROD
-
 export function LocationSplash({ status, place, address, mapLabel, searching, sinking = false, onSunk }) {
   const rootRef = useRef(null)
   const searchingRef = useRef(searching)
@@ -350,17 +348,6 @@ export function LocationSplash({ status, place, address, mapLabel, searching, si
             <path fill="#fff" d="M50 6C27.9 6 10 23.9 10 46c0 29.4 40 82 40 82s40-52.6 40-82C90 23.9 72.1 6 50 6z" />
             <circle cx="50" cy="46" r="19" fill="#000" />
           </svg>
-        </div>
-        <div className="loc-brand">
-          {liveLanding ? (
-            <>
-              <p className="loc-brand-wish">Happy New Year</p>
-              <p className="loc-brand-year">2027</p>
-              <p className="loc-brand-tag">Every services. one platform</p>
-            </>
-          ) : (
-            <p className="loc-brand-name">servfex</p>
-          )}
         </div>
         <div className="loc-copy" id="copy">
           <p className="loc-status">{status}</p>
