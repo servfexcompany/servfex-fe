@@ -8,6 +8,19 @@ export function money(value) {
   }).format(n)
 }
 
+export function percentOff(price, originalPrice) {
+  const sell = Number(price)
+  const orig = Number(originalPrice)
+  if (!Number.isFinite(sell) || !Number.isFinite(orig) || !(orig > sell) || sell <= 0) return 0
+  return Math.round(((orig - sell) / orig) * 100)
+}
+
+export function unitPriceText(price, unitLabel) {
+  const raw = String(unitLabel || '').trim()
+  const unit = raw.replace(/^\/+/, '').replace(/^per\s+/i, '').trim() || '1'
+  return `${money(price)}/${unit}`
+}
+
 export function parseMoney(obj, ...keys) {
   if (obj == null) return 0
   for (const key of keys) {
@@ -42,20 +55,26 @@ export function digits10(value) {
   return String(value || '').replace(/\D/g, '').slice(-10)
 }
 
+function istYmd(value = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(value)
+}
+
 export function formatWhen(date, slot) {
   if (!date && !slot) return ''
-  const d = date ? new Date(`${date}T00:00:00`) : null
-  const today = new Date()
-  const ymd = (x) => x.toISOString().slice(0, 10)
+  const d = date ? new Date(`${date}T12:00:00+05:30`) : null
   let label = date || ''
   if (d && !Number.isNaN(d.getTime())) {
-    const t = new Date(today)
-    const tom = new Date(today)
-    tom.setDate(tom.getDate() + 1)
-    if (ymd(d) === ymd(t)) label = 'Today'
-    else if (ymd(d) === ymd(tom)) label = 'Tomorrow'
+    const today = istYmd()
+    const tomorrow = istYmd(new Date(new Date(`${today}T12:00:00+05:30`).getTime() + 86400000))
+    if (date === today) label = 'Today'
+    else if (date === tomorrow) label = 'Tomorrow'
     else {
-      label = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+      label = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
     }
   }
   return [label, slot].filter(Boolean).join(' • ')

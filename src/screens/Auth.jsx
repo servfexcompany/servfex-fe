@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
+import { Lottie } from 'lottie-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import InputOTP from '@/components/ui/input-otp'
+import otpVerify from '../assets/otp-verify.json'
 import { api } from '../lib/api.js'
 import { digits10, fileToDataUri } from '../lib/format.js'
 import { useApp } from '../state/AppProvider.jsx'
@@ -19,10 +23,10 @@ async function googleIdToken() {
   return cred.user.getIdToken()
 }
 
-export function AuthScreen() {
+export function AuthScreen({ nextPath, onBack, onSkip } = {}) {
   const nav = useNavigate()
   const [params] = useSearchParams()
-  const { applyAuth, consumePendingPath } = useApp()
+  const { applyAuth, consumePendingPath, showToast } = useApp()
   const bookingGate = (params.get('next') || '').includes('/book')
   const [step, setStep] = useState('welcome')
   const [phone, setPhone] = useState('')
@@ -46,7 +50,8 @@ export function AuthScreen() {
   }, [cooldown])
 
   function done() {
-    const next = consumePendingPath()
+    const next = nextPath || consumePendingPath()
+    if (nextPath) consumePendingPath()
     nav(next && next !== '/auth' ? next : '/', { replace: true })
   }
 
@@ -133,6 +138,10 @@ export function AuthScreen() {
         profilePhotoUrl: photo || undefined,
       })
       applyAuth(res.data || {})
+      if (res.data?.welcomeBonus?.credited) {
+        sessionStorage.setItem('servfex_welcome_coins', String(res.data.welcomeBonus.coins))
+        showToast(`${res.data.welcomeBonus.coins} welcome coins added`)
+      }
       done()
     } catch (err) {
       setError(err.message)
@@ -142,52 +151,61 @@ export function AuthScreen() {
   }
 
   return (
-    <div className="auth-shell">
-      <div className="screen no-nav auth-card">
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <button className="linkish" onClick={() => nav(-1)}>Back</button>
-        <button className="linkish" onClick={() => nav('/', { replace: true })}>Skip</button>
+    <div className="auth-shell auth-login-shell">
+      <div className="screen no-nav auth-card auth-login">
+      <div className="auth-top">
+        <button className="auth-back" onClick={() => (onBack ? onBack() : nav(-1))} aria-label="Back">
+          <ArrowLeft size={20} />
+        </button>
+        <button className="auth-skip" onClick={() => (onSkip ? onSkip() : nav('/', { replace: true }))}>Skip</button>
       </div>
 
+      <div className="auth-body">
+      {step === 'otp' || needMobileOtp ? (
+        <Lottie className="auth-otp-anim" src={otpVerify} loop autoplay />
+      ) : (
+        <img className="auth-logo" src="/servfex-logo.png" alt="Servfex" />
+      )}
+
       {step === 'welcome' && (
-        <div style={{ marginTop: 24 }}>
+        <div>
           {bookingGate ? <div className="card" style={{ background: 'var(--purple-soft)' }}>Sign in to complete your booking</div> : null}
-          <div className="h1" style={{ marginTop: 12 }}>{bookingGate ? 'Log in or sign up to complete your booking' : 'Welcome to ServFex'}</div>
+          <div className="h1">{bookingGate ? 'Log in or sign up to complete your booking' : <>Welcome to <span className="auth-brand">Servfex</span></>}</div>
           <p className="muted">Enter your mobile number to continue</p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input className="field" style={{ width: 72 }} value="+91" readOnly />
+          <div className="auth-phone">
+            <input className="field" value="+91" readOnly />
             <input className="field" inputMode="numeric" placeholder="Mobile number" value={phone} onChange={(e) => setPhone(digits10(e.target.value))} />
           </div>
-          <button className="btn" style={{ marginTop: 12 }} disabled={digits10(phone).length !== 10 || busy} onClick={() => sendOtp('phone')}>Continue</button>
-          <p className="muted" style={{ textAlign: 'center' }}>or</p>
+          <button className="btn" disabled={digits10(phone).length !== 10 || busy} onClick={() => sendOtp('phone')}>Continue</button>
+          <p className="muted auth-or">or</p>
           <button className="btn outline" onClick={google} disabled={busy}>Continue with Google</button>
-          <button className="btn outline" style={{ marginTop: 8 }} onClick={() => setStep('email')}>Continue with Email</button>
+          <button className="btn outline" onClick={() => setStep('email')}>Continue with Email</button>
         </div>
       )}
 
       {step === 'email' && (
-        <div style={{ marginTop: 24 }}>
+        <div>
           <div className="h1">What's your email?</div>
           <p className="muted">We'll send a verification code to this address.</p>
           <input className="field" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button className="btn" style={{ marginTop: 12 }} disabled={!email.includes('@') || busy} onClick={() => sendOtp('email')}>Continue</button>
+          <button className="btn" disabled={!email.includes('@') || busy} onClick={() => sendOtp('email')}>Continue</button>
         </div>
       )}
 
       {step === 'otp' && (
-        <div style={{ marginTop: 24 }}>
+        <div>
           <div className="h1">Enter the code</div>
-          <p className="muted">Sent to {channel === 'email' ? email : `+91 ${digits10(phone)}`}</p>
-          <input className="field" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-          <button className="btn" style={{ marginTop: 12 }} disabled={otp.length !== 6 || busy} onClick={verify}>Continue</button>
-          <button className="linkish" style={{ marginTop: 12 }} disabled={cooldown > 0} onClick={() => sendOtp(channel)}>
+          <p className="muted">Sent to <strong className="auth-sent">{channel === 'email' ? email : `+91 ${digits10(phone)}`}</strong></p>
+          <InputOTP length={6} value={otp} onChange={setOtp} autoFocus />
+          <button className="btn" disabled={otp.length !== 6 || busy} onClick={verify}>Continue</button>
+          <button className="linkish" disabled={cooldown > 0} onClick={() => sendOtp(channel)}>
             {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
           </button>
         </div>
       )}
 
       {step === 'profile' && (
-        <div style={{ marginTop: 24 }}>
+        <div>
           <div className="h1">Complete your profile</div>
           <label className="row-btn" style={{ justifyContent: 'center' }}>
             {photo ? <img src={photo} alt="" style={{ width: 88, height: 88, borderRadius: 99, objectFit: 'cover' }} /> : <div className="logo-sq" style={{ width: 88, height: 88 }} />}
@@ -197,15 +215,16 @@ export function AuthScreen() {
             }} />
           </label>
           <input className="field" placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input className="field" style={{ marginTop: 8 }} placeholder="Mobile number" value={profilePhone} onChange={(e) => setProfilePhone(digits10(e.target.value))} />
-          {needMobileOtp ? <input className="field" style={{ marginTop: 8 }} placeholder="Mobile OTP" value={mobileOtp} onChange={(e) => setMobileOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} /> : null}
-          <button className="btn" style={{ marginTop: 12 }} disabled={!name.trim() || digits10(profilePhone).length !== 10 || busy} onClick={completeProfile}>
+          <input className="field" placeholder="Mobile number" value={profilePhone} onChange={(e) => setProfilePhone(digits10(e.target.value))} />
+          {needMobileOtp ? <InputOTP length={6} value={mobileOtp} onChange={setMobileOtp} autoFocus /> : null}
+          <button className="btn" disabled={!name.trim() || digits10(profilePhone).length !== 10 || busy} onClick={completeProfile}>
             {needMobileOtp ? 'Verify & continue' : 'Continue'}
           </button>
         </div>
       )}
 
-      {error ? <p style={{ color: 'var(--error)', marginTop: 12 }}>{error}</p> : null}
+      {error ? <p className="auth-error">{error}</p> : null}
+      </div>
       </div>
     </div>
   )

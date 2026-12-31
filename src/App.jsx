@@ -7,6 +7,7 @@ import { MainScreen } from './screens/Main.jsx'
 import { CategoryScreen, SearchScreen, SectionScreen, ServiceScreen } from './screens/Catalog.jsx'
 import { BookingDetailsScreen, BookingFlowScreen, ChatScreen, WaitingScreen } from './screens/Order.jsx'
 import { AddressesScreen, NotificationsScreen, SupportScreen } from './screens/Account.jsx'
+import { WalletScreen } from './screens/Wallet.jsx'
 
 function Guard({ children, auth = false }) {
   const app = useApp()
@@ -52,6 +53,7 @@ export default function App() {
       <Route path="/booking/:id" element={<Guard auth><BookingDetailsScreen /></Guard>} />
       <Route path="/chat/:id" element={<Guard auth><ChatScreen /></Guard>} />
       <Route path="/addresses" element={<Guard auth><AddressesScreen /></Guard>} />
+      <Route path="/wallet" element={<Guard auth><WalletScreen /></Guard>} />
       <Route path="/notifications" element={<Guard auth><NotificationsScreen /></Guard>} />
       <Route path="/support" element={<SupportScreen />} />
       <Route path="*" element={<Navigate to="/" replace />} />

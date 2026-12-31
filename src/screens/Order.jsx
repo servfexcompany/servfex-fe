@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { TopBar } from '../components/ui.jsx'
+import { CoinBill, cashPayable, readRedeemPreference, useCoinQuote, writeRedeemPreference } from '../components/CoinRedeem.jsx'
 import { api } from '../lib/api.js'
 import { fullAddress, parseBooking } from '../lib/catalog.js'
 import { formatClock, formatWhen, money, upcomingDates, uuid } from '../lib/format.js'
@@ -18,12 +19,19 @@ export function BookingFlowScreen() {
   const [slotsByKey, setSlotsByKey] = useState({})
   const [available, setAvailable] = useState([])
   const [booked, setBooked] = useState([])
-  const [addressId, setAddressId] = useState(app.addresses.find((a) => a.isDefault)?.id || app.addresses[0]?.id || '')
+  const [addressId, setAddressId] = useState('')
+  const [addressReady, setAddressReady] = useState(false)
+  const [pickingAddress, setPickingAddress] = useState(true)
+  const [slotsLoading, setSlotsLoading] = useState(false)
+  const [emptyReason, setEmptyReason] = useState('')
   const [alt, setAlt] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [redeemCoins, setRedeemCoins] = useState(() => readRedeemPreference())
   const item = items[index]
   const checkout = step === 1
+  const selectedAddress = app.addresses.find((addr) => addr.id === addressId) || null
+  const { quote } = useCoinQuote(items, addressId, redeemCoins)
 
   useEffect(() => {
     if (app.user.isGuest) {
@@ -33,19 +41,101 @@ export function BookingFlowScreen() {
   }, [app.user.isGuest])
 
   useEffect(() => {
-    app.refreshAddresses()
+    let cancelled = false
+    Promise.resolve(app.refreshAddresses()).finally(() => {
+      if (!cancelled) setAddressReady(true)
+    })
+    return () => { cancelled = true }
   }, [])
 
   useEffect(() => {
-    if (!item || !addressId || checkout) return
+    if (!app.addresses.length) {
+      setAddressId('')
+      return
+    }
+    if (addressId && app.addresses.some((addr) => addr.id === addressId)) return
+    const preferred = app.addresses.find((addr) => addr.isDefault) || app.addresses[0]
+    setSlotsByKey({})
+    setAddressId(preferred?.id || '')
+  }, [app.addresses, addressId])
+
+  useEffect(() => {
+    if (!item || !addressId || checkout || pickingAddress) return
+    let cancelled = false
+    setSlotsLoading(true)
+    setAvailable([])
+    setBooked([])
+    setError('')
+    setEmptyReason('')
     const q = new URLSearchParams({ serviceId: item.serviceId, addressId, date })
     if (item.packageId && item.packageId !== 'pkg_default') q.set('packageId', item.packageId)
     if (item.quantity > 1) q.set('quantity', String(item.quantity))
     api.get(`/customer/availability/slots?${q}`).then((res) => {
+      if (cancelled) return
       setAvailable(res.data?.slots || [])
       setBooked(res.data?.bookedSlots || [])
-    }).catch((err) => setError(err.message))
-  }, [item, addressId, date, checkout])
+      setEmptyReason(res.data?.emptyReason || '')
+    }).catch((err) => {
+      if (!cancelled) {
+        setAvailable([])
+        setBooked([])
+        setError(err.message)
+      }
+    }).finally(() => {
+      if (!cancelled) setSlotsLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [item, addressId, date, checkout, pickingAddress])
+
+  function slotKey(row) {
+    return `${row.serviceId}|${row.packageId}`
+  }
+
+  function chooseDate(nextDate) {
+    setDate(nextDate)
+    if (!item) return
+    const key = slotKey(item)
+    setSlotsByKey((prev) => {
+      if (!prev[key] || prev[key].scheduledDate === nextDate) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
+  function chooseAddress(id) {
+    if (id !== addressId) setSlotsByKey({})
+    setAddressId(id)
+  }
+
+  function openSlots() {
+    setIndex(0)
+    setPickingAddress(false)
+    const first = slotsByKey[slotKey(items[0])]
+    if (first?.scheduledDate) setDate(first.scheduledDate)
+  }
+
+  function goNextService() {
+    if (index < items.length - 1) {
+      const nextIndex = index + 1
+      const nextSlot = slotsByKey[slotKey(items[nextIndex])]
+      setIndex(nextIndex)
+      if (nextSlot?.scheduledDate) setDate(nextSlot.scheduledDate)
+      return
+    }
+    setStep(1)
+  }
+
+  function goBackFromSlots() {
+    if (index > 0) {
+      const prevIndex = index - 1
+      const prevSlot = slotsByKey[slotKey(items[prevIndex])]
+      setIndex(prevIndex)
+      if (prevSlot?.scheduledDate) setDate(prevSlot.scheduledDate)
+      return
+    }
+    setPickingAddress(true)
+  }
 
   async function book() {
     setBusy(true)
@@ -66,14 +156,16 @@ export function BookingFlowScreen() {
           notes: alt.length === 10 ? `Alternate contact: ${alt}` : '',
           alternateContact: alt.length === 10 ? alt : undefined,
           paymentMethod: 'CASH',
+          redeemCoins,
           cartGroupId,
           cartGroupIndex: cartGroupId ? i : undefined,
           quantity: row.quantity,
+          addOnIds: (row.addOns || []).map((addOn) => addOn.id).filter(Boolean),
         }
       })
       let ids = []
       if (drafts.length > 1) {
-        const res = await api.post('/customer/bookings/cart', { cartGroupId, items: drafts })
+        const res = await api.post('/customer/bookings/cart', { cartGroupId, redeemCoins, items: drafts })
         ids = (res.data?.bookings || []).map((b) => b.id)
       } else {
         const res = await api.post('/customer/bookings', drafts[0])
@@ -98,101 +190,178 @@ export function BookingFlowScreen() {
     )
   }
 
+  const selectedSlot = item ? slotsByKey[slotKey(item)] : null
+  const payable = money(cashPayable(quote, redeemCoins, app.cartTotal))
+
   return (
     <div className="phone">
-      <TopBar title={checkout ? 'Checkout' : (items.length > 1 ? `Select date & time (${index + 1}/${items.length})` : 'Select date & time')} onBack={() => (checkout ? setStep(0) : nav(-1))} />
-      <div className="page">
-        {!app.addresses.length ? (
-          <div className="card">
-            <strong>Add address to see slots</strong>
-            <button className="btn" style={{ marginTop: 8 }} onClick={() => nav('/addresses')}>Add address</button>
-          </div>
+      <TopBar title={checkout ? 'Checkout' : pickingAddress ? 'Service address' : (items.length > 1 ? `Select date & time (${index + 1}/${items.length})` : 'Select date & time')} onBack={() => (checkout ? setStep(0) : pickingAddress ? nav(-1) : goBackFromSlots())} />
+      <div className="page book-page">
+        <div className="book-steps" aria-hidden="true">
+          <span className={pickingAddress && !checkout ? 'on' : 'done'}>Address</span>
+          <span className={!pickingAddress && !checkout ? 'on' : checkout ? 'done' : ''}>Time</span>
+          <span className={checkout ? 'on' : ''}>Confirm</span>
+        </div>
+
+        {!checkout && pickingAddress ? (
+          <>
+            <div className="card book-services">
+              {items.map((row, i) => (
+                <div key={`${row.serviceId}|${row.packageId}`} className="book-service-row">
+                  <div>
+                    <strong>{row.serviceName}</strong>
+                    <div className="muted">{row.packageName} · {row.durationText}{row.quantity > 1 ? ` · Qty ${row.quantity}` : ''}</div>
+                  </div>
+                  {items.length > 1 ? <span className="book-count">{i + 1}/{items.length}</span> : null}
+                </div>
+              ))}
+            </div>
+            <div className="book-lead">
+              <div className="h2">Where should we come?</div>
+              <p className="muted">Add the service address first. Date and time slots open after that.</p>
+            </div>
+            {!addressReady && !app.addresses.length ? <p className="muted book-status">Loading addresses…</p> : null}
+            {addressReady && !app.addresses.length ? (
+              <div className="card book-empty">
+                <strong>Add a service address</strong>
+                <p className="muted">Slots depend on the doorstep, so we need the house or flat before showing times.</p>
+                <button className="btn" onClick={() => nav('/addresses?next=/book&add=1')}>Add address</button>
+              </div>
+            ) : null}
+            {app.addresses.map((addr) => (
+              <button key={addr.id} className={`card book-address ${addr.id === addressId ? 'on' : ''}`} onClick={() => chooseAddress(addr.id)}>
+                <div>
+                  <strong>{addr.label}{addr.isDefault ? ' · Default' : ''}</strong>
+                  <div className="muted">{fullAddress(addr)}</div>
+                </div>
+                <span className="book-pick" aria-hidden="true" />
+              </button>
+            ))}
+            {app.addresses.length ? (
+              <button className="btn outline book-add" onClick={() => nav('/addresses?next=/book&add=1')}>Add another address</button>
+            ) : null}
+          </>
         ) : null}
 
-        {!checkout ? (
+        {!checkout && !pickingAddress ? (
           <>
-            <div className="card">
-              <strong>{item.serviceName}</strong>
-              <div className="muted">{item.packageName} · {item.durationText}</div>
+            <button className="card book-address on" onClick={() => setPickingAddress(true)}>
+              <div>
+                <div className="book-address-top">
+                  <strong>{selectedAddress?.label || 'Service address'}</strong>
+                  <span className="linkish">Change</span>
+                </div>
+                <div className="muted">{fullAddress(selectedAddress)}</div>
+              </div>
+            </button>
+            <div className="card book-service">
+              <div className="book-address-top">
+                <strong>{item.serviceName}</strong>
+                {items.length > 1 ? <span className="muted">Service {index + 1} of {items.length}</span> : null}
+              </div>
+              <div className="muted">{item.packageName} · {item.durationText}{item.quantity > 1 ? ` · Qty ${item.quantity}` : ''}</div>
             </div>
-            <div className="h2" style={{ marginTop: 16 }}>Date</div>
-            <div style={{ display: 'flex', gap: 8, overflow: 'auto', marginTop: 8 }}>
-              {dates.map((d) => (
-                <button key={d.date} className={`chip ${date === d.date ? 'on' : ''}`} onClick={() => setDate(d.date)}>
-                  <div>{d.weekday}</div>
+            <div className="book-lead">
+              <div className="h2">Date</div>
+            </div>
+            <div className="book-dates">
+              {dates.map((d, i) => (
+                <button key={d.date} className={`chip book-date ${date === d.date ? 'on' : ''}`} onClick={() => chooseDate(d.date)}>
+                  <span>{d.weekday}</span>
                   <strong>{d.day}</strong>
                 </button>
               ))}
             </div>
-            <div className="h2" style={{ marginTop: 16 }}>Start time</div>
-            <div className="slot-grid">
-            {available.map((slot) => {
-              const selected = slotsByKey[`${item.serviceId}|${item.packageId}`]?.scheduledStartAt === slot.scheduledStartAt
-              return (
-                <button key={slot.scheduledStartAt} className="row-btn" onClick={() => setSlotsByKey((prev) => ({ ...prev, [`${item.serviceId}|${item.packageId}`]: slot }))}>
-                  <div style={{ flex: 1 }}>
-                    <strong>{formatClock(slot.scheduledStartAt)}</strong>
-                    <div className="muted">{slot.scheduledTimeSlot} {slot.slotType === 'EXPRESS' ? '· Express' : ''}</div>
-                  </div>
-                  <span className="linkish">{selected ? 'Selected' : 'Add'}</span>
-                </button>
-              )
-            })}
-            {booked.map((slot) => (
-              <div key={slot.scheduledStartAt} className="row-btn" style={{ opacity: 0.5 }}>
-                <strong>{formatClock(slot.scheduledStartAt)}</strong>
-                <span>Booked</span>
+            <div className="book-lead">
+              <div className="h2">Start time</div>
+              <p className="muted">{slotsLoading ? 'Checking times for this address…' : 'Pick a start time for this service.'}</p>
+            </div>
+            {slotsLoading ? (
+              <div className="book-slots" aria-hidden="true">
+                {Array.from({ length: 6 }).map((_, i) => <div key={i} className="slot-chip slot-skel" />)}
               </div>
-            ))}
-            </div>
-            {error ? <p style={{ color: 'var(--error)' }}>{error}</p> : null}
-            <div className="sticky-bar">
-              <div style={{ flex: 1 }}><div className="muted">Amount to pay</div><strong>{money(app.cartTotal)}</strong></div>
-              <button
-                className="btn"
-                style={{ width: 150 }}
-                disabled={!slotsByKey[`${item.serviceId}|${item.packageId}`]}
-                onClick={() => {
-                  if (index < items.length - 1) setIndex(index + 1)
-                  else setStep(1)
-                }}
-              >
-                {index < items.length - 1 ? 'Next service' : 'Continue'}
-              </button>
-            </div>
+            ) : null}
+            {!slotsLoading && !available.length && !booked.length ? (
+              <div className="card book-empty">
+                <strong>No start times for this day</strong>
+                <p className="muted">{slotEmptyText(emptyReason, error)}</p>
+                <button className="btn outline" onClick={() => setPickingAddress(true)}>Change address</button>
+              </div>
+            ) : null}
+            {!slotsLoading && !available.length && booked.length ? (
+              <p className="muted book-status">Every open start time is already taken. Try another date.</p>
+            ) : null}
+            {!slotsLoading ? (
+              <div className="book-slots">
+                {available.map((slot) => {
+                  const selected = selectedSlot?.scheduledStartAt === slot.scheduledStartAt
+                  return (
+                    <button key={slot.scheduledStartAt} className={`slot-chip ${selected ? 'on' : ''}`} onClick={() => setSlotsByKey((prev) => ({ ...prev, [slotKey(item)]: slot }))}>
+                      <strong>{formatClock(slot.scheduledStartAt)}</strong>
+                      {slot.slotType === 'EXPRESS' ? <span>Express</span> : null}
+                    </button>
+                  )
+                })}
+                {booked.map((slot) => (
+                  <div key={slot.scheduledStartAt} className="slot-chip booked">
+                    <strong>{formatClock(slot.scheduledStartAt)}</strong>
+                    <span>Booked</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {error && (available.length || booked.length) ? <p className="book-status" style={{ color: 'var(--error)' }}>{error}</p> : null}
           </>
-        ) : (
+        ) : null}
+
+        {checkout ? (
           <>
             {items.map((row) => {
-              const slot = slotsByKey[`${row.serviceId}|${row.packageId}`]
+              const slot = slotsByKey[slotKey(row)]
               return (
-                <div className="card" key={row.packageId}>
+                <div className="card book-service" key={row.packageId}>
                   <strong>{row.serviceName}</strong>
                   <div className="muted">{row.packageName}</div>
                   <div>{formatWhen(slot?.scheduledDate, slot?.scheduledTimeSlot)}</div>
                 </div>
               )
             })}
-            <div className="card">
-              <strong>Delivery address</strong>
-              {app.addresses.map((addr) => (
-                <button key={addr.id} className="row-btn" onClick={() => { setAddressId(addr.id); setSlotsByKey({}); setStep(0); setError('Address changed — pick a new time slot…') }}>
-                  <div>
-                    <strong>{addr.label}{addr.id === addressId ? ' · Selected' : ''}</strong>
-                    <div className="muted">{fullAddress(addr)}</div>
-                  </div>
-                </button>
-              ))}
+            <button className="card book-address on" onClick={() => { setStep(0); setPickingAddress(true); setError('') }}>
+              <div>
+                <div className="book-address-top">
+                  <strong>{selectedAddress?.label || 'Service address'}</strong>
+                  <span className="linkish">Change</span>
+                </div>
+                <div className="muted">{fullAddress(selectedAddress)}</div>
+              </div>
+            </button>
+            <input className="field book-alt" placeholder="Alternate contact number" value={alt} onChange={(e) => setAlt(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+            <div className="card bill-card">
+              <strong>Price summary</strong>
+              <CoinBill quote={quote} redeemCoins={redeemCoins} onToggle={(on) => { setRedeemCoins(on); writeRedeemPreference(on) }} itemTotal={app.cartTotal} embedded />
             </div>
-            <input className="field" placeholder="Alternate contact number" value={alt} onChange={(e) => setAlt(e.target.value.replace(/\D/g, '').slice(0, 10))} />
-            <div className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>To pay</span><strong>{money(app.cartTotal)}</strong></div>
-            </div>
-            {error ? <p style={{ color: 'var(--error)' }}>{error}</p> : null}
-            <button className="btn" disabled={busy || !addressId} onClick={book}>{busy ? 'Booking…' : 'Book'}</button>
+            {error ? <p className="book-status" style={{ color: 'var(--error)' }}>{error}</p> : null}
+            <button className="btn" disabled={busy || !addressId} onClick={book}>{busy ? 'Booking…' : `Book · ${payable}`}</button>
           </>
-        )}
+        ) : null}
       </div>
+
+      {!checkout && pickingAddress && addressId ? (
+        <div className="book-bar">
+          <button className="btn wide" onClick={openSlots}>See time slots</button>
+        </div>
+      ) : null}
+      {!checkout && !pickingAddress ? (
+        <div className="book-bar">
+          <div>
+            <div className="muted">Amount to pay</div>
+            <strong>{payable}</strong>
+          </div>
+          <button className="btn" disabled={!selectedSlot || selectedSlot.scheduledDate !== date} onClick={goNextService}>
+            {index < items.length - 1 ? 'Next service' : 'Continue'}
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -459,6 +628,16 @@ export function BookingDetailsScreen() {
       </div>
     </div>
   )
+}
+
+function slotEmptyText(reason, error) {
+  if (error) return error
+  if (reason === 'NO_HUB') return 'This address is outside the current service area.'
+  if (reason === 'NO_ELIGIBLE_PROS') return 'No professional is available for this service at this address.'
+  if (reason === 'DAY_BOOKED') return 'Every start time for this day is already booked. Try another date.'
+  if (reason === 'INSUFFICIENT_PROS') return 'Not enough professionals are free for this service length.'
+  if (reason === 'NO_CAPACITY') return 'No start times are left for this day. Try another date.'
+  return 'Try another date, or change the service address.'
 }
 
 function metaPin(status) {

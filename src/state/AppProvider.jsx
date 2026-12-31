@@ -235,6 +235,27 @@ export function AppProvider({ children }) {
   }, [refreshCatalog, socketTick])
 
   useEffect(() => {
+    if (!location?.lat || !location?.lng || location.headerResolved) return undefined
+    let cancelled = false
+    reversePlace(location.lat, location.lng).then((place) => {
+      if (cancelled) return
+      setLocation({
+        ...location,
+        label: place.label && !String(place.label).startsWith('GPS (') ? place.label : location.label,
+        area: place.area || location.area || '',
+        nearby: place.nearby || location.nearby || '',
+        city: place.city || location.city || '',
+        state: place.state || location.state || '',
+        postalCode: place.postalCode || location.postalCode || '',
+        headerResolved: true,
+      })
+    }).catch(() => {
+      if (!cancelled) setLocation({ ...location, headerResolved: true })
+    })
+    return () => { cancelled = true }
+  }, [location, setLocation])
+
+  useEffect(() => {
     if (!user.isGuest && getToken()) {
       refreshProfile()
       refreshAddresses()
@@ -300,9 +321,10 @@ export function AppProvider({ children }) {
     }
   }, [user.isGuest, coverage.matchedHubId])
 
-  const addToCart = useCallback((service, pkg, quantity = 1) => {
+  const addToCart = useCallback((service, pkg, quantity = 1, addOns = []) => {
     const selected = pkg && !pkg.subPackages?.length ? pkg : (service.packages || []).find((p) => !p.subPackages?.length)
     if (!selected && (pkg || (service.packages || []).length)) return false
+    const chosenAddOns = (Array.isArray(addOns) ? addOns : []).filter((addOn) => addOn?.id)
     const item = {
       serviceId: service.id,
       packageId: selected?.id || 'pkg_default',
@@ -313,6 +335,7 @@ export function AppProvider({ children }) {
       imageUrl: selected?.cardImage || service.imageUrl,
       quantity: Math.min(9, Math.max(1, quantity)),
       allowQuantity: Boolean(selected?.allowQuantity),
+      addOns: chosenAddOns.map((addOn) => ({ id: addOn.id, name: addOn.name, price: Number(addOn.price) || 0 })),
     }
     persistCart((prev) => {
       const key = `${item.serviceId}|${item.packageId}`
@@ -320,7 +343,7 @@ export function AppProvider({ children }) {
       if (existing) {
         return prev.map((row) => (
           `${row.serviceId}|${row.packageId}` === key
-            ? { ...row, quantity: Math.min(9, row.quantity + (item.allowQuantity ? quantity : 0) || row.quantity) }
+            ? { ...row, quantity: Math.min(9, row.quantity + quantity), addOns: item.addOns }
             : row
         ))
       }
@@ -349,7 +372,10 @@ export function AppProvider({ children }) {
   }, [cart])
 
   const cartTotal = useMemo(
-    () => cart.reduce((sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 1), 0),
+    () => cart.reduce((sum, item) => {
+      const addOnTotal = (item.addOns || []).reduce((n, addOn) => n + Number(addOn.price || 0), 0)
+      return sum + Number(item.unitPrice || 0) * Number(item.quantity || 1) + addOnTotal
+    }, 0),
     [cart],
   )
 
@@ -383,7 +409,16 @@ export function AppProvider({ children }) {
         setLocation(next)
         try {
           const place = await reversePlace(lat, lng)
-          const labeled = { ...next, label: place.label || next.label, city: place.city, state: place.state, postalCode: place.postalCode }
+          const labeled = {
+            ...next,
+            label: place.label || next.label,
+            area: place.area || '',
+            nearby: place.nearby || '',
+            city: place.city,
+            state: place.state,
+            postalCode: place.postalCode,
+            headerResolved: true,
+          }
           setLocation(labeled)
           resolve(labeled)
         } catch {

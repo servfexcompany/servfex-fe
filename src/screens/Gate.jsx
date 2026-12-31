@@ -7,8 +7,7 @@ import { useApp } from '../state/AppProvider.jsx'
 export function SplashScreen() {
   return (
     <div className="splash">
-      <div className="logo-sq"><Wrench size={36} /></div>
-      <div className="h1">ServFex</div>
+      <img className="brand-logo" src="/servfex-logo.png" alt="Servfex" />
       <p className="muted" style={{ letterSpacing: 1.2, fontWeight: 700, fontSize: 12 }}>PROFESSIONAL SERVICES. SIMPLIFIED.</p>
     </div>
   )
@@ -17,7 +16,7 @@ export function SplashScreen() {
 const PAGES = [
   { title: 'Verified Professionals', desc: 'Background-checked, highly trained service experts dedicated to five-star quality and utmost care.' },
   { title: 'Transparent Pricing', desc: 'Fixed, upfront estimates with zero hidden surprises. Review itemized quotes and pay securely.' },
-  { title: 'Live Tracking & Arrival QR', desc: 'Follow your assigned professional live on map and verify arrival securely with your personal ServFex QR code.' },
+  { title: 'Live Tracking & Arrival QR', desc: <>Follow your assigned professional live on map and verify arrival securely with your personal <span className="brand-word">Servfex</span> QR code.</> },
 ]
 
 export function OnboardingScreen() {
@@ -82,6 +81,9 @@ export function LocationGate() {
         city: place.city || '',
         state: place.state || '',
         postalCode: place.postalCode || '',
+        area: place.area || '',
+        nearby: place.nearby || '',
+        headerResolved: Boolean(place.area || place.nearby),
         addressId: null,
       })
     } catch (err) {
@@ -96,7 +98,7 @@ export function LocationGate() {
       <div className="logo-sq"><MapPin size={34} /></div>
       <div className="h1">Enable location access</div>
       <p className="muted" style={{ maxWidth: 360, lineHeight: 1.6 }}>
-        ServFex uses your location to show doorstep services available near you.
+        <span className="brand-word">Servfex</span> uses your location to show doorstep services available near you.
       </p>
       {error ? <p style={{ color: 'var(--error)' }}>{error}</p> : null}
       <button className="btn" style={{ maxWidth: 320, marginTop: 12 }} onClick={allow} disabled={busy}>

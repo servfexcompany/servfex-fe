@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { TopBar } from '../components/ui.jsx'
 import { api } from '../lib/api.js'
 import { fullAddress } from '../lib/catalog.js'
@@ -10,7 +10,9 @@ import { useApp } from '../state/AppProvider.jsx'
 export function AddressesScreen() {
   const app = useApp()
   const nav = useNavigate()
-  const [adding, setAdding] = useState(false)
+  const [params] = useSearchParams()
+  const returnToBook = params.get('next') === '/book'
+  const [adding, setAdding] = useState(returnToBook && params.get('add') === '1')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [form, setForm] = useState({
@@ -83,6 +85,10 @@ export function AddressesScreen() {
           addressId: saved.id,
         })
       }
+      if (returnToBook) {
+        nav('/book')
+        return
+      }
       setAdding(false)
     } catch (err) {
       setError(err.message || 'Could not save this address')
@@ -116,7 +122,7 @@ export function AddressesScreen() {
 
   return (
     <div className="phone">
-      <TopBar title="Saved Addresses" onBack={() => nav(-1)} />
+        <TopBar title="Saved Addresses" onBack={() => (returnToBook ? nav('/book') : nav(-1))} />
       <div className="page">
         <p className="muted">Manage your saved addresses</p>
         {!app.addresses.length ? <div className="empty">No Addresses Saved</div> : null}

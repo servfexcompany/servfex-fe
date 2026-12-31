@@ -15,7 +15,24 @@ export function partsFromComponents(components) {
     || component(components, 'administrative_area_level_3')
   const state = component(components, 'administrative_area_level_1')
   const postalCode = component(components, 'postal_code')
-  return { locality, city, state, postalCode }
+  const area = component(components, 'sublocality_level_1')
+    || component(components, 'sublocality')
+    || component(components, 'neighborhood')
+    || component(components, 'sublocality_level_2')
+    || locality
+  const nearby = component(components, 'route') || component(components, 'premise')
+  return { locality, city, state, postalCode, area, nearby }
+}
+
+function headerPartsFromNominatim(address) {
+  const a = address || {}
+  return {
+    area: a.neighbourhood || a.suburb || a.village || a.town || a.city_district || '',
+    nearby: String(a.road || '').split(';')[0].trim() || a.county || '',
+    city: a.city || a.town || a.state_district || '',
+    state: a.state || '',
+    postalCode: a.postcode || '',
+  }
 }
 
 function labelFromParts(parts, fallback) {
@@ -24,17 +41,19 @@ function labelFromParts(parts, fallback) {
 }
 
 async function nominatimReverse(lat, lng) {
-  const geo = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`, {
+  const geo = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&addressdetails=1&zoom=18`, {
     headers: { Accept: 'application/json' },
   }).then((r) => r.json())
   const a = geo.address || {}
-  const locality = a.suburb || a.neighbourhood || a.village || a.town || a.city_district || a.city || ''
-  const city = a.city || a.town || a.state_district || a.state || ''
+  const parts = headerPartsFromNominatim(a)
+  const locality = parts.area || parts.city
   return {
-    label: locality && city && locality !== city ? `${locality}, ${city}` : (locality || city || geo.display_name || ''),
-    city,
-    state: a.state || '',
-    postalCode: a.postcode || '',
+    label: locality && parts.city && locality !== parts.city ? `${locality}, ${parts.city}` : (locality || parts.city || geo.display_name || ''),
+    city: parts.city,
+    state: parts.state,
+    postalCode: parts.postalCode,
+    area: parts.area,
+    nearby: parts.nearby,
     formatted: geo.display_name || '',
   }
 }
@@ -44,14 +63,16 @@ async function nominatimSearch(query) {
   const rows = await res.json()
   const row = rows?.[0]
   if (!row) return null
-  const a = row.address || {}
+  const parts = headerPartsFromNominatim(row.address)
   return {
     label: String(row.display_name || query).split(',').slice(0, 2).join(',').trim(),
     lat: Number(row.lat),
     lng: Number(row.lon),
-    city: a.city || a.town || a.state_district || '',
-    state: a.state || '',
-    postalCode: a.postcode || '',
+    city: parts.city,
+    state: parts.state,
+    postalCode: parts.postalCode,
+    area: parts.area,
+    nearby: parts.nearby,
   }
 }
 
@@ -68,6 +89,8 @@ export async function reversePlace(lat, lng) {
           city: parts.city,
           state: parts.state,
           postalCode: parts.postalCode,
+          area: parts.area,
+          nearby: parts.nearby,
           formatted: data.formatted_address || '',
         }
       }
@@ -82,10 +105,12 @@ export async function reversePlace(lat, lng) {
       city: place.city,
       state: place.state,
       postalCode: place.postalCode,
+      area: place.area,
+      nearby: place.nearby,
       formatted: place.formatted,
     }
   } catch {
-    return { label: fallback, city: '', state: '', postalCode: '', formatted: '' }
+    return { label: fallback, city: '', state: '', postalCode: '', area: '', nearby: '', formatted: '' }
   }
 }
 
@@ -98,18 +123,25 @@ export async function searchPlace(query) {
       const row = Array.isArray(res.data) ? res.data[0] : null
       if (row?.lat != null && row?.lng != null) {
         const parts = partsFromComponents(row.address_components)
-        return {
+        const found = {
           label: labelFromParts(parts, row.formatted_address || q),
           lat: Number(row.lat),
           lng: Number(row.lng),
           city: parts.city,
           state: parts.state,
           postalCode: parts.postalCode,
+          area: parts.area,
+          nearby: parts.nearby,
         }
+        const detailed = await reversePlace(found.lat, found.lng)
+        return { ...found, ...detailed, lat: found.lat, lng: found.lng }
       }
     } catch {
       /* fall through */
     }
   }
-  return nominatimSearch(q)
+  const hit = await nominatimSearch(q)
+  if (!hit?.lat || !hit?.lng) return hit
+  const detailed = await reversePlace(hit.lat, hit.lng)
+  return { ...hit, ...detailed, lat: hit.lat, lng: hit.lng }
 }

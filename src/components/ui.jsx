@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft, Bell, CalendarDays, Check, ChevronDown, Headset, Home, MapPin, Phone, Plus,
+  ArrowLeft, BadgePercent, Bell, CalendarDays, Check, ChevronDown, Headset, Home, MapPin, Phone, Plus,
   Search, ShoppingCart, Trash2, User, Wrench,
 } from 'lucide-react'
 import { listingImage, listingOriginal, listingPrice, listingTitle } from '../lib/catalog.js'
-import { money } from '../lib/format.js'
+import { HomeSearch } from './HomeSearch.jsx'
+import { money, percentOff, unitPriceText } from '../lib/format.js'
 import { reversePlace, searchPlace } from '../lib/geo.js'
 import { useApp } from '../state/AppProvider.jsx'
 
@@ -16,7 +17,10 @@ export function TopBar({ title, onBack, right }) {
       {onBack ? (
         <button className="icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={20} /></button>
       ) : <span style={{ width: 8 }} />}
-      <button className="logo-btn desk-only" onClick={() => nav('/')} style={{ color: 'var(--navy)', marginRight: 8 }}>Serv<span>Fex</span></button>
+      <button className="logo-btn desk-only" onClick={() => nav('/')} aria-label="Servfex">
+        <img src="/servfex-logo.png" alt="" />
+        <span className="logo-word">Servfex</span>
+      </button>
       <div className="title" style={{ flex: 1 }}>{title}</div>
       {right}
     </div>
@@ -34,7 +38,7 @@ export function ServiceCard({ service, onOpen, onAdd, inCart, outOfArea, onCallH
           <span className="price">{money(listingPrice(service))}</span>
           {original ? <span className="strike">{money(original)}</span> : null}
         </div>
-        <button className="linkish" onClick={onOpen}>View details</button>
+        <button className="linkish view-details" onClick={onOpen}>View details</button>
       </div>
       <div className="svc-media">
         {img ? <img src={img} alt="" /> : <div className="ph" />}
@@ -48,61 +52,173 @@ export function ServiceCard({ service, onOpen, onAdd, inCart, outOfArea, onCallH
   )
 }
 
-export function DeskNav({ tab, onTab, cartCount, locationLabel, unreadCount, onLocation, onSearch, onSupport, onNotifications }) {
+function WalletCoinIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="2.8" y="7.2" width="15.2" height="12.2" rx="2.4" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M2.8 10.4h15.2" stroke="currentColor" strokeWidth="1.8" />
+      <circle cx="16.6" cy="14.6" r="3.4" fill="#fff" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M16.6 13.2v2.8M15.4 14.6h2.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function DeskNav({ tab, onTab, cartCount, locationLabel, etaMinutes, unreadCount, onLocation, onWallet, onSupport, onNotifications, coinBalance, searchHints }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef(null)
   const items = [
-    { id: 'home', label: 'Home' },
-    { id: 'cart', label: cartCount ? `Cart (${cartCount})` : 'Cart' },
-    { id: 'bookings', label: 'Bookings' },
-    { id: 'profile', label: 'Profile' },
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'cart', label: 'Cart', icon: ShoppingCart, count: cartCount },
+    { id: 'bookings', label: 'Bookings', icon: CalendarDays },
+    { id: 'profile', label: 'Profile', icon: User },
   ]
+
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    const close = (event) => {
+      if (!menuRef.current?.contains(event.target)) setMenuOpen(false)
+    }
+    const onKey = (event) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [menuOpen])
+
+  const go = (id) => {
+    setMenuOpen(false)
+    onTab(id)
+  }
+
   return (
     <header className="desk-nav">
       <div className="desk-nav-inner">
-        <button className="logo-btn" onClick={() => onTab('home')}>Serv<span>Fex</span></button>
-        <button className="loc-btn" onClick={onLocation}>
-          <MapPin size={16} /> <span>{locationLabel || 'Select location'}</span> <ChevronDown size={16} />
+        <button className="logo-btn" onClick={() => onTab('home')} aria-label="Servfex">
+          <img src="/servfex-logo.png" alt="" />
+          <span className="logo-word">Servfex</span>
         </button>
-        <button className="searchbar" onClick={onSearch}>
-          <Search size={18} /> Search services
+        <button className="loc-btn loc-stack" onClick={onLocation}>
+          {etaMinutes ? (
+            <strong className="eta-line">In <b>{etaMinutes} mins</b></strong>
+          ) : null}
+          <span className="loc-line">
+            <span>{locationLabel || 'Select location'}</span>
+            <ChevronDown size={14} />
+          </span>
         </button>
-        <nav className="desk-links">
-          {items.map((item) => (
-            <button key={item.id} className={`desk-link ${item.id === 'cart' ? 'cart' : ''} ${tab === item.id ? 'on' : ''}`} onClick={() => onTab(item.id)}>
-              {item.label}
-            </button>
-          ))}
-        </nav>
-        <div style={{ display: 'flex' }}>
-          <button className="icon-btn" onClick={onSupport} aria-label="Support"><Headset size={20} /></button>
-          <button className="icon-btn" style={{ position: 'relative' }} onClick={onNotifications} aria-label="Notifications">
-            <Bell size={20} />
-            {unreadCount > 0 ? <span className="badge" style={{ right: 6, background: '#ef4444' }} /> : null}
+        <HomeSearch hints={searchHints} />
+        <div className="desk-actions">
+        <button className={`wallet-chip${coinBalance != null ? ' has-count' : ''}`} onClick={onWallet} aria-label={coinBalance != null ? `Wallet, ${coinBalance} coins` : 'Wallet'}>
+          <WalletCoinIcon />
+          {coinBalance != null ? <span className="wallet-count">{Number(coinBalance).toLocaleString('en-IN')}</span> : null}
+        </button>
+        <div className="profile-menu" ref={menuRef}>
+          <button
+            className={`profile-btn ${menuOpen ? 'on' : ''}`}
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-label="Account menu"
+            aria-expanded={menuOpen}
+          >
+            <User size={20} />
+            {(cartCount > 0 || unreadCount > 0) ? <span className="profile-dot" /> : null}
           </button>
+          {menuOpen ? (
+            <div className="profile-pop" role="menu">
+              {items.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.id}
+                    role="menuitem"
+                    className={`profile-item ${tab === item.id ? 'on' : ''}`}
+                    onClick={() => go(item.id)}
+                  >
+                    <Icon size={18} />
+                    <span>{item.label}</span>
+                    {item.count > 0 ? <em>{item.count}</em> : null}
+                  </button>
+                )
+              })}
+              <div className="profile-split" />
+              <button role="menuitem" className="profile-item" onClick={() => { setMenuOpen(false); onSupport() }}>
+                <Headset size={18} />
+                <span>Support</span>
+              </button>
+              <button role="menuitem" className="profile-item" onClick={() => { setMenuOpen(false); onNotifications() }}>
+                <Bell size={18} />
+                <span>Notifications</span>
+                {unreadCount > 0 ? <em>{unreadCount}</em> : null}
+              </button>
+            </div>
+          ) : null}
+        </div>
         </div>
       </div>
     </header>
   )
 }
 
+function NavLineIcon({ paths }) {
+  return (
+    <svg className="nav-ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      {paths.map((d) => (
+        <path key={d} d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      ))}
+    </svg>
+  )
+}
+
+const NAV_ICONS = {
+  home: [
+    'M3.5,10.2C3.5,9.3 3.9,8.5 4.6,7.9L10.2,3.7C11.3,2.9 12.7,2.9 13.8,3.7L19.4,7.9C20.1,8.5 20.5,9.3 20.5,10.2V17.5C20.5,19.4 19.2,20.8 17.2,20.8H6.8C4.8,20.8 3.5,19.4 3.5,17.5Z',
+    'M9.8,16.5H14.2',
+  ],
+  cart: [
+    'M3,4H4.6C5.3,4 5.8,4.5 6,5.2L7.6,13.6C7.8,14.7 8.7,15.5 9.8,15.5H17.2C18.3,15.5 19.2,14.8 19.5,13.8L20.8,9.2C21.1,8.1 20.3,7 19.1,7H6.4',
+    'M9.5,19.2A0.9,0.9 0 1,0 9.5,21A0.9,0.9 0 1,0 9.5,19.2Z',
+    'M17.5,19.2A0.9,0.9 0 1,0 17.5,21A0.9,0.9 0 1,0 17.5,19.2Z',
+  ],
+  bookings: [
+    'M7,3H17C18.7,3 20,4.3 20,6V20C20,20.8 19.1,21.2 18.5,20.7L17.2,19.7C16.7,19.3 16,19.3 15.5,19.7L14.6,20.4C14.1,20.8 13.4,20.8 12.9,20.4L12.8,20.3C12.3,19.9 11.7,19.9 11.2,20.3L11.1,20.4C10.6,20.8 9.9,20.8 9.4,20.4L8.5,19.7C8,19.3 7.3,19.3 6.8,19.7L5.5,20.7C4.9,21.2 4,20.8 4,20V6C4,4.3 5.3,3 7,3Z',
+    'M8.5,8.5H15.5',
+    'M8.5,12.5H15.5',
+  ],
+  profile: [
+    'M12,3.5A4,4 0 1,0 12,11.5A4,4 0 1,0 12,3.5Z',
+    'M5,19.2C5,16.6 7.1,14.8 9.8,14.8H14.2C16.9,14.8 19,16.6 19,19.2C19,20 18.4,20.5 17.6,20.5H6.4C5.6,20.5 5,20 5,19.2Z',
+  ],
+}
+
 export function BottomNav({ tab, onTab, cartCount }) {
   const items = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'cart', label: 'Cart', icon: ShoppingCart },
-    { id: 'bookings', label: 'Bookings', icon: CalendarDays },
-    { id: 'profile', label: 'Profile', icon: User },
+    { id: 'home', label: 'Home' },
+    { id: 'cart', label: 'Cart' },
+    { id: 'bookings', label: 'Bookings' },
+    { id: 'profile', label: 'Profile' },
   ]
   return (
-    <nav className="bottom-nav">
-      {items.map((item) => {
-        const Icon = item.icon
-        return (
-          <button key={item.id} className={`nav-item ${tab === item.id ? 'on' : ''}`} onClick={() => onTab(item.id)}>
-            <span className="nav-pill"><Icon size={20} /></span>
-            {item.label}
-            {item.id === 'cart' && cartCount > 0 ? <span className="badge">{cartCount > 9 ? '9+' : cartCount}</span> : null}
+    <nav className="bottom-nav" aria-label="Main">
+      <div className="bottom-nav-bar">
+        {items.map((item) => (
+          <button
+            key={item.id}
+            className={`nav-item ${tab === item.id ? 'on' : ''}`}
+            onClick={() => onTab(item.id)}
+            aria-label={item.id === 'cart' && cartCount > 0 ? `${item.label}, ${cartCount} items` : item.label}
+            aria-current={tab === item.id ? 'page' : undefined}
+          >
+            <span className="nav-pill">
+              <NavLineIcon paths={NAV_ICONS[item.id]} />
+              {item.id === 'cart' && cartCount > 0 ? <span className="badge">{cartCount > 9 ? '9+' : cartCount}</span> : null}
+            </span>
+            <span className="nav-label">{item.label}</span>
           </button>
-        )
-      })}
+        ))}
+      </div>
     </nav>
   )
 }
@@ -158,6 +274,9 @@ export function LocationSheet({ onClose, onPicked }) {
                 city: place.city || '',
                 state: place.state || '',
                 postalCode: place.postalCode || '',
+                area: place.area || '',
+                nearby: place.nearby || '',
+                headerResolved: Boolean(place.area || place.nearby),
                 addressId: null,
               }
               setLocation(next)
@@ -226,6 +345,25 @@ export function LocationSheet({ onClose, onPicked }) {
   )
 }
 
+export function OptionPrice({ price, originalPrice, unitLabel }) {
+  const off = percentOff(price, originalPrice)
+  return (
+    <div className="option-price">
+      <div className="option-price-row">
+        <span className="price">{money(price)}</span>
+        {originalPrice ? <span className="strike">{money(originalPrice)}</span> : null}
+      </div>
+      <div className="option-unit">{unitPriceText(price, unitLabel)}</div>
+      {off > 0 ? (
+        <div className="option-off">
+          <BadgePercent size={13} strokeWidth={2.2} />
+          <span>{off}% off</span>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function SubPackageSheet({ service, pkg, onClose }) {
   const { addToCart, inCart } = useApp()
   const options = pkg?.subPackages || []
@@ -238,11 +376,7 @@ export function SubPackageSheet({ service, pkg, onClose }) {
           <div key={opt.id} className="pkg">
             <div style={{ flex: 1 }}>
               <strong>{opt.title}</strong>
-              <div>
-                <span className="price">{money(opt.price)}</span>
-                {opt.originalPrice ? <span className="strike">{money(opt.originalPrice)}</span> : null}
-              </div>
-              <div className="muted">{[opt.pricePerUnitLabel, opt.duration].filter(Boolean).join(' • ')}</div>
+              <OptionPrice price={opt.price} originalPrice={opt.originalPrice} unitLabel={opt.pricePerUnitLabel} />
             </div>
             <button className={`add-btn ${inCart(service.id, opt.id) ? 'on' : ''}`} style={{ position: 'static', transform: 'none' }} onClick={() => addToCart(service, opt)}>
               {inCart(service.id, opt.id) ? 'Added' : 'Add'}
