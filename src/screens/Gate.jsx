@@ -1,16 +1,89 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MapPin, Wrench } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { LocationSplash } from '../components/LocationSplash.jsx'
+import { headerAddress } from '../lib/catalog.js'
 import { searchPlace as lookupPlace } from '../lib/geo.js'
 import { useApp } from '../state/AppProvider.jsx'
 
-export function SplashScreen() {
-  return (
-    <div className="splash">
-      <img className="brand-logo" src="/servfex-logo.png" alt="Servfex" />
-      <p className="muted" style={{ letterSpacing: 1.2, fontWeight: 700, fontSize: 12 }}>PROFESSIONAL SERVICES. SIMPLIFIED.</p>
-    </div>
-  )
+function splashCopy(location, failed) {
+  if (failed && !location) {
+    return {
+      status: 'Location needed',
+      place: 'Enable location',
+      address: 'Allow location to see nearby Servfex services',
+      mapLabel: 'Location off',
+      searching: false,
+    }
+  }
+  if (!location) {
+    return {
+      status: 'Finding your location',
+      place: 'Locating you',
+      address: 'Waiting for location permission…',
+      mapLabel: 'Your area',
+      searching: true,
+    }
+  }
+  const line = headerAddress(location)
+  const title = location.area || location.nearby || location.city || 'Your location'
+  return {
+    status: 'Delivering service at',
+    place: title,
+    address: line,
+    mapLabel: title,
+    searching: false,
+  }
+}
+
+export function SplashScreen({ onDone, onExit, canSink = false }) {
+  const app = useApp()
+  const [copy, setCopy] = useState(() => splashCopy(app.location, false))
+  const [sinking, setSinking] = useState(false)
+  const doneRef = useRef(onDone)
+  const exitRef = useRef(onExit)
+  const sinkRef = useRef(canSink)
+  const detectRef = useRef(app.detectGps)
+  const locationRef = useRef(app.location)
+  doneRef.current = onDone
+  exitRef.current = onExit
+  sinkRef.current = canSink
+  detectRef.current = app.detectGps
+  locationRef.current = app.location
+
+  useEffect(() => {
+    let cancelled = false
+    const started = Date.now()
+    setCopy(splashCopy(locationRef.current, false))
+
+    async function finish(nextLocation, failed) {
+      if (cancelled) return
+      setCopy(splashCopy(nextLocation, failed))
+      const hold = nextLocation ? 520 : 360
+      const wait = Math.max(hold, 1180 - (Date.now() - started))
+      await new Promise((resolve) => setTimeout(resolve, wait))
+      if (cancelled) return
+      if (nextLocation && sinkRef.current) {
+        exitRef.current?.()
+        setSinking(true)
+        return
+      }
+      doneRef.current?.()
+    }
+
+    const timeout = new Promise((resolve) => setTimeout(() => resolve('timeout'), 8000))
+    Promise.race([detectRef.current().then((loc) => ({ loc })).catch(() => ({ failed: true })), timeout])
+      .then((result) => {
+        if (cancelled) return undefined
+        if (result === 'timeout') return finish(locationRef.current, !locationRef.current)
+        if (result.loc) return finish(result.loc, false)
+        return finish(locationRef.current, !locationRef.current)
+      })
+
+    return () => { cancelled = true }
+  }, [])
+
+  return <LocationSplash {...copy} sinking={sinking} onSunk={() => doneRef.current?.()} />
 }
 
 const PAGES = [

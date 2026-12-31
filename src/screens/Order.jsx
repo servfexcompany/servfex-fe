@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Lottie } from 'lottie-react'
 import { useNavigate, useParams } from 'react-router-dom'
+import cartEmpty from '../assets/cart-empty.json'
 import { TopBar } from '../components/ui.jsx'
 import { CoinBill, cashPayable, readRedeemPreference, useCoinQuote, writeRedeemPreference } from '../components/CoinRedeem.jsx'
 import { api } from '../lib/api.js'
@@ -183,8 +185,10 @@ export function BookingFlowScreen() {
 
   if (!items.length) {
     return (
-      <div className="phone empty">
-        <p>Your cart is empty</p>
+      <div className="phone cart-empty">
+        <Lottie className="cart-empty-anim" src={cartEmpty} loop autoplay />
+        <div className="h2">Your cart is empty</div>
+        <p>Add a service from Home to book it from here.</p>
         <button className="btn" onClick={() => nav('/')}>Browse services</button>
       </div>
     )
@@ -197,10 +201,19 @@ export function BookingFlowScreen() {
     <div className="phone">
       <TopBar title={checkout ? 'Checkout' : pickingAddress ? 'Service address' : (items.length > 1 ? `Select date & time (${index + 1}/${items.length})` : 'Select date & time')} onBack={() => (checkout ? setStep(0) : pickingAddress ? nav(-1) : goBackFromSlots())} />
       <div className="page book-page">
-        <div className="book-steps" aria-hidden="true">
-          <span className={pickingAddress && !checkout ? 'on' : 'done'}>Address</span>
-          <span className={!pickingAddress && !checkout ? 'on' : checkout ? 'done' : ''}>Time</span>
-          <span className={checkout ? 'on' : ''}>Confirm</span>
+        <div className="book-steps" aria-label="Booking steps">
+          <div className={`book-step ${pickingAddress && !checkout ? 'on' : 'done'}`}>
+            <span className="book-step-dot">1</span>
+            <span className="book-step-label">Address</span>
+          </div>
+          <div className={`book-step ${!pickingAddress && !checkout ? 'on' : checkout ? 'done' : ''}`}>
+            <span className="book-step-dot">2</span>
+            <span className="book-step-label">Time</span>
+          </div>
+          <div className={`book-step ${checkout ? 'on' : ''}`}>
+            <span className="book-step-dot">3</span>
+            <span className="book-step-label">Confirm</span>
+          </div>
         </div>
 
         {!checkout && pickingAddress ? (

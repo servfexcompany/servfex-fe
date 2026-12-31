@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useApp } from './state/AppProvider.jsx'
 import { AuthScreen } from './screens/Auth.jsx'
@@ -23,6 +23,11 @@ function Guard({ children, auth = false }) {
 
 export default function App() {
   const app = useApp()
+  const [splashOpen, setSplashOpen] = useState(true)
+  const [splashExit, setSplashExit] = useState(false)
+  const [splashKey, setSplashKey] = useState(0)
+  const hiddenAt = useRef(0)
+  const homeReady = !app.booting && app.onboardingDone && app.locationGranted && Boolean(app.location)
 
   useEffect(() => {
     if (!app.toast) return undefined
@@ -30,17 +35,38 @@ export default function App() {
     return () => clearTimeout(t)
   }, [app.toast])
 
-  if (app.booting) {
-    return <div className="phone"><SplashScreen /></div>
-  }
-  if (!app.onboardingDone) {
-    return <div className="phone"><OnboardingScreen /></div>
-  }
-  if (!app.locationGranted || !app.location) {
-    return <div className="phone"><LocationGate /></div>
-  }
+  useEffect(() => {
+    function reopen() {
+      setSplashExit(false)
+      setSplashKey((n) => n + 1)
+      setSplashOpen(true)
+    }
+    function onVisibility() {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt.current = Date.now()
+        return
+      }
+      if (hiddenAt.current && Date.now() - hiddenAt.current > 700) reopen()
+      hiddenAt.current = 0
+    }
+    function onPageShow(event) {
+      if (event.persisted) reopen()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [])
+
+  const showApp = !splashOpen || (splashExit && homeReady)
 
   return (
+    <>
+      {showApp && !app.onboardingDone ? <div className="phone"><OnboardingScreen /></div> : null}
+      {showApp && app.onboardingDone && (!app.locationGranted || !app.location) ? <div className="phone"><LocationGate /></div> : null}
+      {showApp && homeReady ? (
     <Routes>
       <Route path="/" element={<MainScreen />} />
       <Route path="/auth" element={<div className="phone"><AuthScreen /></div>} />
@@ -58,5 +84,18 @@ export default function App() {
       <Route path="/support" element={<SupportScreen />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+      ) : null}
+      {splashOpen ? (
+        <SplashScreen
+          key={splashKey}
+          canSink={app.onboardingDone}
+          onExit={() => setSplashExit(true)}
+          onDone={() => {
+            setSplashOpen(false)
+            setSplashExit(false)
+          }}
+        />
+      ) : null}
+    </>
   )
 }

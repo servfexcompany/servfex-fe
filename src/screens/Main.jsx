@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Lottie } from 'lottie-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import cartEmpty from '../assets/cart-empty.json'
 import { Bell, CalendarDays, CheckCircle, ChevronDown, ChevronRight, Headset, Headphones, LogOut, MapPin, Shield, Truck, User, Wallet } from 'lucide-react'
 import { BottomNav, DeskNav, LocationSheet, ServiceCard, SubPackageSheet, useAddHandler } from '../components/ui.jsx'
 import { HomeSearch } from '../components/HomeSearch.jsx'
@@ -443,7 +445,8 @@ function CartTab({ quote, redeemCoins, onRedeem }) {
   const nav = useNavigate()
   if (!app.cart.length) {
     return (
-      <div className="screen empty">
+      <div className="screen cart-empty">
+        <Lottie className="cart-empty-anim" src={cartEmpty} loop autoplay />
         <div className="h2">{app.outOfServiceArea ? 'Outside service area' : 'Your cart is empty'}</div>
         <p>Add a service from Home to book it from here.</p>
         <button className="btn" onClick={() => nav('/')}>Browse services</button>

@@ -194,14 +194,55 @@ const NAV_ICONS = {
 }
 
 export function BottomNav({ tab, onTab, cartCount }) {
+  const [hidden, setHidden] = useState(false)
+  const hiddenRef = useRef(false)
+  const lastY = useRef(0)
   const items = [
     { id: 'home', label: 'Home' },
     { id: 'cart', label: 'Cart' },
     { id: 'bookings', label: 'Bookings' },
     { id: 'profile', label: 'Profile' },
   ]
+
+  useEffect(() => {
+    hiddenRef.current = false
+    setHidden(false)
+    document.body.classList.remove('nav-hidden')
+    lastY.current = window.scrollY
+  }, [tab])
+
+  useEffect(() => {
+    lastY.current = window.scrollY
+    let frame = 0
+    const setNavHidden = (next) => {
+      if (hiddenRef.current === next) return
+      hiddenRef.current = next
+      setHidden(next)
+      document.body.classList.toggle('nav-hidden', next)
+    }
+    const onScroll = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const y = window.scrollY || document.documentElement.scrollTop || 0
+        const delta = y - lastY.current
+        const mobile = window.matchMedia('(max-width: 959px)').matches
+        if (!mobile || y < 28) setNavHidden(false)
+        else if (delta > 8) setNavHidden(true)
+        else if (delta < -8) setNavHidden(false)
+        lastY.current = y
+      })
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (frame) cancelAnimationFrame(frame)
+      document.body.classList.remove('nav-hidden')
+    }
+  }, [])
+
   return (
-    <nav className="bottom-nav" aria-label="Main">
+    <nav className={`bottom-nav${hidden ? ' is-hidden' : ''}`} aria-label="Main">
       <div className="bottom-nav-bar">
         {items.map((item) => (
           <button

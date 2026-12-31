@@ -494,11 +494,11 @@ export function ServiceScreen() {
               </section>
             )
           }
-          if (key === 'MEDIA' && pkg?.offersBanner) return <img key={key} className="offers-banner" src={pkg.offersBanner} alt="" />
+          if (key === 'MEDIA' && pkg?.offersBanner) return <img key={key} className="offers-banner layout-section" src={pkg.offersBanner} alt="" />
           if (key === 'HIGHLIGHTS' && pkg?.highlights?.length) return <Section key={key} title={pkg.highlightsTitle} items={pkg.highlights} />
           if (key === 'PROCESS' && pkg?.processSteps?.length) {
             return (
-              <div key={key} style={{ marginTop: 20 }}>
+              <div key={key} className="layout-section">
                 <div className="h2">{pkg.processTitle}</div>
                 {pkg.processSteps.map((step) => (
                   <div key={step.stepNumber} className="why-row">
@@ -562,7 +562,7 @@ export function ServiceScreen() {
           }
           if (key === 'FAQ' && pkg?.faqs?.length) {
             return (
-              <div key={key} style={{ marginTop: 16 }}>
+              <div key={key} className="layout-section">
                 <div className="h2">{pkg.faqsTitle}</div>
                 {pkg.faqs.map((faq) => (
                   <details key={faq.question} className="card"><summary>{faq.question}</summary><p className="muted">{faq.answer}</p></details>
@@ -588,7 +588,7 @@ export function ServiceScreen() {
 
 function Section({ title, items }) {
   return (
-    <div style={{ marginTop: 16 }}>
+    <div className="layout-section">
       <div className="h2">{title}</div>
       {items.map((item) => <div key={item} className="muted" style={{ marginTop: 6 }}>✓ {item}</div>)}
     </div>
@@ -597,7 +597,7 @@ function Section({ title, items }) {
 
 function MediaSection({ title, items }) {
   return (
-    <div style={{ marginTop: 16 }}>
+    <div className="layout-section">
       <div className="h2">{title}</div>
       {items.map((item, index) => (
         <div key={`${item.label}-${index}`} className="media-row">
